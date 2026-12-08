@@ -3,7 +3,11 @@
 // immutable extraction version with check-based confidence, and the invoice gets its headline values.
 import { scoped } from '../database/scoped.js';
 import { scoreExtraction } from '../modules/invoices/confidence.js';
+import { fromExtraction, HEADER_FIELDS, ITEM_FIELDS } from '../modules/invoices/fields.js';
 import { setStatus } from '../modules/invoices/status.js';
+import { keyParts, replaceItems } from '../modules/invoices/workingCopy.js';
+import { runValidation } from '../modules/validations/run.js';
+import { matchVendor } from '../modules/vendors/match.js';
 import { uuidv7 } from '../utils/ids.js';
 
 export async function processInvoice({ invoiceId, attempt, maxAttempts }, { db, storage, extract }) {
@@ -17,10 +21,14 @@ export async function processInvoice({ invoiceId, attempt, maxAttempts }, { db, 
     const t = scoped(db, invoice.tenant_id);
     const doc = await t.from('documents').where('id', invoice.document_id).first();
     const result = await extract(await storage.get(doc.storage_key), doc.mime_type);
-    const vendorGstins = new Set(await t.from('vendors').where('company_id', invoice.company_id).whereNotNull('gstin').pluck('gstin'));
+    const vendors = await t.from('vendors').where('company_id', invoice.company_id).select('id', 'name', 'gstin', 'status');
+    const vendorGstins = new Set(vendors.filter((v) => v.gstin).map((v) => v.gstin));
     const { gstin: companyGstin } = await t.from('companies').where('id', invoice.company_id).first('gstin');
     const confidence = scoreExtraction(result, { vendorGstins, companyGstin });
-    const value = (key) => result.header[key]?.value ?? null;
+    // Aditya: Week 4 — the extraction becomes the editable working copy (header columns + invoice_items).
+    const values = fromExtraction(HEADER_FIELDS, result.header);
+    const items = result.lineItems.map((item) => fromExtraction(ITEM_FIELDS, item));
+    const { vendor } = matchVendor(vendors, { gstin: values.supplier_gstin, name: values.supplier_name });
 
     await db.transaction(async (trx) => {
       const ts = scoped(trx, invoice.tenant_id);
@@ -43,14 +51,17 @@ export async function processInvoice({ invoiceId, attempt, maxAttempts }, { db, 
         cost_inr: 0,
         duration_ms: result.usage.durationMs,
       });
+      // A re-extraction replaces the working copy (the user confirmed this); a vendor already picked by a user is kept.
+      const current = await ts.from('invoices').where('id', invoice.id).first('vendor_id', 'row_version');
       await ts.from('invoices').where('id', invoice.id).update({
         extraction_id: extractionId,
-        invoice_number: value('invoice_number')?.slice(0, 100) ?? null,
-        invoice_date: /^\d{4}-\d{2}-\d{2}$/.test(value('invoice_date') ?? '') ? value('invoice_date') : null,
-        supplier_name: value('supplier_name')?.slice(0, 200) ?? null,
-        supplier_gstin: value('supplier_gstin')?.slice(0, 15) ?? null,
-        grand_total: Number.isFinite(value('grand_total')) ? value('grand_total') : null,
+        ...values,
+        ...keyParts(values),
+        vendor_id: current.vendor_id ?? vendor?.id ?? null,
+        row_version: current.row_version + 1,
       });
+      await replaceItems(trx, invoice.tenant_id, invoice.company_id, invoice.id, items);
+      await runValidation(trx, invoice.tenant_id, invoice.id);
       await setStatus(trx, invoice, 'needs_review');
     });
   } catch (err) {

@@ -8,6 +8,8 @@ const PERMISSIONS = {
   // Aditya: Week 2 — vendors and invoice intake. Approvers and viewers can read but not change.
   'vendors.manage': ['company_admin', 'accountant'],
   'invoices.upload': ['company_admin', 'accountant'],
+  // Aditya: Week 4 — reviewing and correcting invoices (plan module 6: only accountants and company admins edit).
+  'invoices.edit': ['company_admin', 'accountant'],
 };
 
 export const can = (role, permission) => PERMISSIONS[permission]?.includes(role) ?? false;

@@ -1,0 +1,108 @@
+// Aditya: Week 4 document viewer for the review screen (plan module 6): page navigation, zoom, and a
+// highlight box over the selected field. PDFs render with pdf.js; images are shown as-is. Boxes are
+// fractions of the page (0..1), so they line up at any zoom.
+// shortcut: rotated PDF pages are not handled (boxes would be misplaced); add rotation when a pilot file needs it.
+import * as pdfjs from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { useEffect, useRef, useState } from 'react';
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+export default function DocumentViewer({ blob, mimeType, name, highlight }) {
+  const [pdf, setPdf] = useState(null);
+  const [imageUrl, setImageUrl] = useState(null);
+  const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [error, setError] = useState(null);
+  const [size, setSize] = useState(null); // CSS size of the rendered page
+  const canvasRef = useRef(null);
+  const boxRef = useRef(null);
+  const isPdf = mimeType === 'application/pdf';
+
+  useEffect(() => {
+    if (!blob) return;
+    if (!isPdf) {
+      const url = URL.createObjectURL(blob);
+      setImageUrl(url);
+      return () => URL.revokeObjectURL(url);
+    }
+    let doc;
+    // isEvalSupported: false keeps pdf.js from compiling font code from the file (defence in depth).
+    blob
+      .arrayBuffer()
+      .then((data) => pdfjs.getDocument({ data, isEvalSupported: false }).promise)
+      .then((d) => setPdf((doc = d)), () => setError('This PDF could not be displayed'));
+    return () => doc?.destroy();
+  }, [blob, isPdf]);
+
+  // Jump to the page of the selected field and scroll its box into view.
+  useEffect(() => {
+    if (highlight?.page) setPage(highlight.page);
+  }, [highlight]);
+  useEffect(() => {
+    boxRef.current?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+  }, [highlight, page, zoom, pdf]);
+
+  useEffect(() => {
+    if (!pdf || !canvasRef.current) return;
+    let task;
+    pdf.getPage(page).then((p) => {
+      // Render at the screen's pixel density so text stays sharp, display at CSS size.
+      const ratio = window.devicePixelRatio || 1;
+      const viewport = p.getViewport({ scale: 1.25 * zoom * ratio });
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      setSize({ width: viewport.width / ratio, height: viewport.height / ratio });
+      task = p.render({ canvas, canvasContext: canvas.getContext('2d'), viewport });
+      task.promise.catch(() => {}); // cancelled by a newer render
+    });
+    return () => task?.cancel();
+  }, [pdf, page, zoom]);
+
+  const pages = isPdf ? (pdf?.numPages ?? 1) : 1;
+  const box = highlight?.bbox && (highlight.page ?? 1) === page ? highlight.bbox : null;
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-slate-200 p-2 text-sm">
+        <button className="btn-secondary px-2 py-0.5" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} aria-label="Previous page">
+          ‹
+        </button>
+        <span aria-live="polite">
+          Page {page} of {pages}
+        </span>
+        <button className="btn-secondary px-2 py-0.5" onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} aria-label="Next page">
+          ›
+        </button>
+        <span className="ml-auto" />
+        <button className="btn-secondary px-2 py-0.5" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Zoom out">
+          −
+        </button>
+        <span className="w-12 text-center">{Math.round(zoom * 100)}%</span>
+        <button className="btn-secondary px-2 py-0.5" onClick={() => setZoom((z) => Math.min(4, z + 0.25))} aria-label="Zoom in">
+          +
+        </button>
+      </div>
+      <div className="flex-1 overflow-auto bg-slate-100 p-2">
+        {error && <p className="p-4 text-sm text-red-700">{error}</p>}
+        {!blob && <p className="p-4 text-sm text-slate-500">Loading document…</p>}
+        <div className="relative mx-auto w-fit shadow" style={isPdf ? undefined : { width: `${zoom * 100}%` }}>
+          {isPdf ? (
+            <canvas ref={canvasRef} className="block" style={size ? { width: size.width, height: size.height } : { width: 0, height: 0 }} role="img" aria-label={`${name}, page ${page}`} />
+          ) : (
+            imageUrl && <img src={imageUrl} alt={`Original document: ${name}`} className="block w-full" />
+          )}
+          {box && (
+            <div
+              ref={boxRef}
+              className="pointer-events-none absolute rounded-sm border-2 border-indigo-600 bg-indigo-500/20"
+              style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${(box[2] - box[0]) * 100}%`, height: `${(box[3] - box[1]) * 100}%`, margin: '-3px', padding: '3px', boxSizing: 'content-box' }}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

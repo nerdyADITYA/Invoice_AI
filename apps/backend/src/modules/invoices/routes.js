@@ -11,7 +11,11 @@ import { HttpError } from '../../middleware/errors.js';
 import { uuidv7 } from '../../utils/ids.js';
 import { audit } from '../audit/audit.js';
 import { detectFileType } from '../documents/fileType.js';
+import { loadInvoice, runValidation } from '../validations/run.js';
+import { matchVendor } from '../vendors/match.js';
+import { fromDb, HEADER_FIELDS, headerPatchSchema, ITEM_FIELDS, itemSchema } from './fields.js';
 import { setStatus } from './status.js';
+import { keyParts, replaceItems } from './workingCopy.js';
 
 export const invoiceRoutes = Router();
 
@@ -152,11 +156,137 @@ const extractionToApi = (e) => ({
 });
 const extractionsOf = (req, row) => scoped(db, req.ctx.tenantId).from('extractions').where({ invoice_id: row.id, company_id: req.ctx.companyId });
 
-// The detail view carries the latest extraction so the page needs one request.
-invoiceRoutes.get('/:id', async (req, res) => {
+// Aditya: Week 4 — the detail view carries the editable working copy, latest validation, vendor
+// suggestions and latest extraction (for confidence and highlight boxes), so the review screen needs one request.
+async function detail(req) {
   const row = await findInvoice(req);
+  const t = scoped(db, req.ctx.tenantId);
   const latest = row.extraction_id && (await extractionsOf(req, row).where('id', row.extraction_id).first());
-  res.json({ ...toApi(row), extraction: latest ? extractionToApi(latest) : null });
+  const items = await t.from('invoice_items').where('invoice_id', row.id).orderBy('position');
+  let vendorSuggestions = [];
+  if (!row.vendor_id && (row.supplier_name || row.supplier_gstin)) {
+    // shortcut: compares against all of the company's vendors in memory; fine for a few thousand vendors.
+    const vendors = await t.from('vendors').where('company_id', req.ctx.companyId).select('id', 'name', 'gstin', 'status');
+    const match = matchVendor(vendors, { gstin: row.supplier_gstin, name: row.supplier_name });
+    vendorSuggestions = (match.vendor ? [match.vendor] : match.suggestions).map(({ id, name, gstin }) => ({ id, name, gstin }));
+  }
+  return {
+    ...toApi(row),
+    rowVersion: row.row_version,
+    values: fromDb(HEADER_FIELDS, row),
+    lineItems: items.map((it) => ({ id: it.id, ...fromDb(ITEM_FIELDS, it) })),
+    validation: typeof row.validation === 'string' ? JSON.parse(row.validation) : row.validation,
+    validatedAt: row.validated_at,
+    vendorSuggestions,
+    extraction: latest ? extractionToApi(latest) : null,
+  };
+}
+
+invoiceRoutes.get('/:id', async (req, res) => res.json(await detail(req)));
+
+const patchSchema = z
+  .object({
+    rowVersion: z.number().int().min(0),
+    fields: headerPatchSchema.optional(),
+    // When sent, the complete list of line items in order; items without an id are new, missing ones are removed.
+    lineItems: z.array(itemSchema).max(500).optional(),
+    vendorId: z.string().max(36).nullable().optional(),
+  })
+  .strict();
+
+const shown = (v) => (v === null || v === undefined ? null : String(v));
+const lineField = (i, f) => `line ${i + 1} · ${f}`;
+
+// Edit fields, line items and vendor (Needs review only). Every changed value is recorded (who, old → new),
+// then validation re-runs. rowVersion stops two people silently overwriting each other.
+invoiceRoutes.patch('/:id', requirePermission('invoices.edit'), async (req, res) => {
+  const body = patchSchema.parse(req.body);
+  const { tenantId, companyId, userId, ip } = req.ctx;
+  const { id } = await findInvoice(req);
+  await db.transaction(async (trx) => {
+    const t = scoped(trx, tenantId);
+    const { row, inv, items } = await loadInvoice(trx, tenantId, id);
+    if (row.status !== 'needs_review') throw new HttpError(409, 'Only invoices in Needs review can be edited');
+    if (row.row_version !== body.rowVersion) throw new HttpError(409, 'The invoice was changed by someone else. Reload and try again.');
+
+    const changes = [];
+    const header = {};
+    for (const [key, value] of Object.entries(body.fields ?? {})) {
+      if (shown(inv[key]) === shown(value)) continue;
+      header[key] = value;
+      changes.push({ field: key, old: inv[key], new: value });
+    }
+
+    let vendorId = row.vendor_id;
+    if (body.vendorId !== undefined && body.vendorId !== row.vendor_id) {
+      const vendorName = async (vid) => vid && (await t.from('vendors').where({ id: vid, company_id: companyId }).first('name'))?.name;
+      const name = await vendorName(body.vendorId);
+      if (body.vendorId && !name) throw new HttpError(400, 'Vendor not found');
+      changes.push({ field: 'vendor', old: await vendorName(row.vendor_id), new: name ?? null });
+      vendorId = body.vendorId;
+    }
+
+    if (body.lineItems) {
+      const existing = new Map(items.map((it, i) => [it.id, { values: fromDb(ITEM_FIELDS, it), position: i + 1 }]));
+      const next = body.lineItems.map((item, i) => {
+        if (item.id && !existing.has(item.id)) throw new HttpError(400, `Line ${i + 1} does not belong to this invoice`);
+        const prev = item.id ? existing.get(item.id).values : null;
+        const values = Object.fromEntries(Object.keys(ITEM_FIELDS).map((k) => [k, k in item ? item[k] : (prev?.[k] ?? null)]));
+        if (!prev) changes.push({ field: `line ${i + 1}`, old: null, new: `added: ${values.description ?? '(no description)'}` });
+        else for (const k of Object.keys(ITEM_FIELDS)) if (shown(prev[k]) !== shown(values[k])) changes.push({ field: lineField(i, k), old: prev[k], new: values[k] });
+        return { id: item.id ?? uuidv7(), ...values };
+      });
+      const kept = new Set(next.map((it) => it.id));
+      for (const [itemId, { values, position }] of existing) {
+        if (!kept.has(itemId)) changes.push({ field: `line ${position}`, old: `removed: ${values.description ?? '(no description)'}`, new: null });
+      }
+      await replaceItems(trx, tenantId, companyId, id, next);
+    }
+
+    const updated = await t
+      .from('invoices')
+      .where({ id, row_version: body.rowVersion })
+      .update({ ...header, ...keyParts({ ...inv, ...header }), vendor_id: vendorId, row_version: body.rowVersion + 1, updated_by: userId });
+    if (!updated) throw new HttpError(409, 'The invoice was changed by someone else. Reload and try again.');
+    if (changes.length) {
+      await t.insert('invoice_field_changes', changes.map((c) => ({ id: uuidv7(), company_id: companyId, invoice_id: id, field: c.field, old_value: shown(c.old), new_value: shown(c.new), changed_by: userId })));
+    }
+    const validation = await runValidation(trx, tenantId, id);
+    await audit(trx, { tenantId, companyId, userId, action: 'invoice.edit', entityType: 'invoice', entityId: id, details: { changed: changes.map((c) => c.field).slice(0, 100), failed: validation.failed, warnings: validation.warnings }, ip });
+  });
+  res.json(await detail(req));
+});
+
+// Re-run validation without editing (e.g. after a vendor or company GSTIN was fixed elsewhere).
+invoiceRoutes.post('/:id/validate', requirePermission('invoices.edit'), async (req, res) => {
+  const { id, status } = await findInvoice(req);
+  if (status !== 'needs_review') throw new HttpError(409, 'Only invoices in Needs review can be re-validated');
+  await db.transaction((trx) => runValidation(trx, req.ctx.tenantId, id));
+  res.json(await detail(req));
+});
+
+// Field-level changes plus workflow actions, newest first.
+invoiceRoutes.get('/:id/history', async (req, res) => {
+  const row = await findInvoice(req);
+  const t = scoped(db, req.ctx.tenantId);
+  const changes = await t
+    .from('invoice_field_changes as c')
+    .leftJoin('users as u', 'u.id', 'c.changed_by')
+    .where('c.invoice_id', row.id)
+    .orderBy('c.created_at', 'desc')
+    .limit(500)
+    .select('c.field', 'c.old_value', 'c.new_value', 'c.created_at', 'u.name as user_name');
+  const actions = await t
+    .from('audit_logs as a')
+    .leftJoin('users as u', 'u.id', 'a.user_id')
+    .where({ 'a.entity_type': 'invoice', 'a.entity_id': row.id })
+    .orderBy('a.created_at', 'desc')
+    .limit(200)
+    .select('a.action', 'a.details', 'a.created_at', 'u.name as user_name');
+  res.json({
+    changes: changes.map((c) => ({ field: c.field, oldValue: c.old_value, newValue: c.new_value, by: c.user_name, at: c.created_at })),
+    actions: actions.map((a) => ({ action: a.action, details: typeof a.details === 'string' ? JSON.parse(a.details) : a.details, by: a.user_name ?? 'System', at: a.created_at })),
+  });
 });
 
 invoiceRoutes.get('/:id/extractions', async (req, res) => {
@@ -179,6 +309,17 @@ invoiceRoutes.get('/:id/document', async (req, res) => {
 
 invoiceRoutes.post('/:id/retry', requirePermission('invoices.upload'), async (req, res) => {
   const row = await findInvoice(req);
+  // Aditya: Week 4 — needs_review → queued is now a valid transition (re-extract), so retry checks its own case.
+  if (row.status !== 'processing_failed') throw new HttpError(409, 'Only failed invoices can be retried');
+  const invoice = await db.transaction((trx) => setStatus(trx, row, 'queued', { userId: req.ctx.userId, ip: req.ctx.ip }));
+  res.json({ status: await enqueue(req.app, invoice, req.ctx.ip) });
+});
+
+// Aditya: Week 4 — re-extract a reviewed invoice (plan API: POST /invoices/:id/reprocess). The new extraction
+// replaces the working copy; edits are kept in the field history and the earlier extraction stays stored.
+invoiceRoutes.post('/:id/reprocess', requirePermission('invoices.edit'), async (req, res) => {
+  const row = await findInvoice(req);
+  if (row.status !== 'needs_review') throw new HttpError(409, 'Only invoices in Needs review can be re-extracted');
   const invoice = await db.transaction((trx) => setStatus(trx, row, 'queued', { userId: req.ctx.userId, ip: req.ctx.ip }));
   res.json({ status: await enqueue(req.app, invoice, req.ctx.ip) });
 });

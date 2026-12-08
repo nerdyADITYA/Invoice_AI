@@ -9,6 +9,8 @@ const TRANSITIONS = {
   queued: ['processing', 'processing_failed'],
   processing: ['needs_review', 'queued', 'processing_failed'],
   processing_failed: ['queued'],
+  // Aditya: Week 4 — "Re-extract" sends a reviewed invoice back through the AI pipeline.
+  needs_review: ['queued'],
 };
 
 export async function setStatus(trx, invoice, to, { userId = null, ip = null, error = null } = {}) {

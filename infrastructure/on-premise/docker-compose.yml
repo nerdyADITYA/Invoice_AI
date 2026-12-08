@@ -1,0 +1,82 @@
+# Aditya: on-premise deployment. Runs the same versioned images as the cloud release (plan section 11),
+# with a signed licence, HTTPS, health checks, restart policies and log rotation. MySQL is not exposed.
+name: invoice-ai
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  mysql:
+    <<: *defaults
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set in .env}
+      MYSQL_DATABASE: invoice_ai
+      MYSQL_USER: invoice_ai
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-backend:${VERSION:?set in .env}
+    environment:
+      DATABASE_URL: mysql://invoice_ai:${MYSQL_PASSWORD}@mysql:3306/invoice_ai
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      LICENSE_FILE: /run/invoice-ai/license.json
+      # MySQL is only reachable on the private Compose network.
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+    volumes:
+      - ./license.json:/run/invoice-ai/license.json:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  ai-service:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-ai-service:${VERSION:?set in .env}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/internal/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-frontend:${VERSION:?set in .env}
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      # The nginx image renders templates into conf.d at startup, replacing the image's HTTP-only config.
+      - ./nginx-tls.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  mysql-data:

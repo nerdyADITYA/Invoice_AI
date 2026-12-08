@@ -1,0 +1,13 @@
+# Aditya: keep dependencies, build output, secrets and invoice documents out of git.
+node_modules/
+dist/
+.env
+__pycache__/
+.venv/
+eval/data/
+storage/
+# Aditya: licence signing key, customer licences, TLS certs and backups must never be committed.
+*private*.pem
+license.json
+infrastructure/on-premise/certs/
+infrastructure/on-premise/backups/

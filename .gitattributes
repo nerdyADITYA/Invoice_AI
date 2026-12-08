@@ -1,0 +1,3 @@
+# Aditya: shell scripts and nginx templates run on Linux; keep LF even when committed from Windows.
+*.sh text eol=lf
+*.template text eol=lf

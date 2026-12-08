@@ -1,0 +1,16 @@
+{
+  "name": "invoice-ai",
+  "private": true,
+  "workspaces": [
+    "apps/backend",
+    "apps/frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev -w apps/backend",
+    "dev:frontend": "npm run dev -w apps/frontend",
+    "migrate": "npm run migrate -w apps/backend",
+    "create-super-admin": "npm run create-super-admin -w apps/backend",
+    "test": "npm test -w apps/backend",
+    "build": "npm run build -w apps/frontend"
+  }
+}

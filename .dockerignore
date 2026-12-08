@@ -1,0 +1,6 @@
+# Aditya: keep local dependencies, secrets and git history out of Docker build contexts.
+**/node_modules
+**/dist
+**/__pycache__
+.env
+.git

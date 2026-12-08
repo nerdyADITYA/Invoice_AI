@@ -1,6 +1,7 @@
 // Aditya: company (GSTIN/branch) management inside a tenant. Runs under companyContext,
 // so the caller's role comes from their access to the company in X-Company-Id.
 import { Router } from 'express';
+import { z } from 'zod';
 import { db } from '../../database/knex.js';
 import { scoped } from '../../database/scoped.js';
 import { requirePermission } from '../../middleware/auth.js';
@@ -46,5 +47,18 @@ companyRoutes.patch('/:id', requirePermission('company.manage'), async (req, res
       await audit(trx, { tenantId, companyId, userId, action: 'company.update', entityType: 'company', entityId: companyId, details: body, ip });
     })
     .catch(rethrowDuplicateGstin);
+  res.status(204).end();
+});
+
+// Aditya: Week 5 — segregation of duties is on by default; a company admin can let people approve invoices
+// they edited (for very small teams). The change is audited (plan module 1).
+companyRoutes.patch('/:id/approval-settings', requirePermission('company.manage'), async (req, res) => {
+  const { tenantId, companyId, userId, ip } = req.ctx;
+  if (req.params.id !== companyId) throw new HttpError(403, 'Switch to this company to edit it');
+  const { allowSelfApproval } = z.object({ allowSelfApproval: z.boolean() }).strict().parse(req.body ?? {});
+  await db.transaction(async (trx) => {
+    await scoped(trx, tenantId).from('companies').where('id', companyId).update({ allow_self_approval: allowSelfApproval });
+    await audit(trx, { tenantId, companyId, userId, action: 'company.approval_settings', entityType: 'company', entityId: companyId, details: { allowSelfApproval }, ip });
+  });
   res.status(204).end();
 });

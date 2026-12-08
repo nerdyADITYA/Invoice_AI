@@ -26,13 +26,23 @@ export default function DocumentViewer({ blob, mimeType, name, highlight }) {
       setImageUrl(url);
       return () => URL.revokeObjectURL(url);
     }
-    let doc;
+    // Aditya: pdf.js 6 documents have no destroy(); the loading task does, and destroying it also cancels a
+    // load still in progress (leaving the page used to crash the app with "destroy is not a function").
+    let task;
+    let closed = false;
     // isEvalSupported: false keeps pdf.js from compiling font code from the file (defence in depth).
     blob
       .arrayBuffer()
-      .then((data) => pdfjs.getDocument({ data, isEvalSupported: false }).promise)
-      .then((d) => setPdf((doc = d)), () => setError('This PDF could not be displayed'));
-    return () => doc?.destroy();
+      .then((data) => {
+        if (closed) return;
+        task = pdfjs.getDocument({ data, isEvalSupported: false });
+        return task.promise.then(setPdf);
+      })
+      .catch(() => !closed && setError('This PDF could not be displayed'));
+    return () => {
+      closed = true;
+      task?.destroy();
+    };
   }, [blob, isPdf]);
 
   // Jump to the page of the selected field and scroll its box into view.

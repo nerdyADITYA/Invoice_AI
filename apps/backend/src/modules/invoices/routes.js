@@ -10,6 +10,7 @@ import { requirePermission } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
 import { uuidv7 } from '../../utils/ids.js';
 import { audit } from '../audit/audit.js';
+import { can } from '../auth/permissions.js';
 import { detectFileType } from '../documents/fileType.js';
 import { loadInvoice, runValidation } from '../validations/run.js';
 import { matchVendor } from '../vendors/match.js';
@@ -20,7 +21,7 @@ import { keyParts, replaceItems } from './workingCopy.js';
 export const invoiceRoutes = Router();
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const STATUSES = ['queued', 'processing', 'needs_review', 'processing_failed'];
+const STATUSES = ['queued', 'processing', 'needs_review', 'processing_failed', 'pending_approval', 'approved'];
 
 const toApi = (r) => ({
   id: r.id,
@@ -36,6 +37,12 @@ const toApi = (r) => ({
   grandTotal: r.grand_total === null ? null : Number(r.grand_total),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  // Aditya: Week 5 — approval and export state for the list and review screen.
+  revision: r.revision,
+  submitted: r.submitted_by ? { by: r.submitted_by_name, at: r.submitted_at } : null,
+  approved: r.approved_by ? { by: r.approved_by_name, at: r.approved_at } : null,
+  rejectionReason: r.rejection_reason,
+  exported: r.export_batch_id ? { batchId: r.export_batch_id, at: r.exported_at } : null,
 });
 
 const invoiceQuery = (trx, ctx) =>
@@ -43,8 +50,10 @@ const invoiceQuery = (trx, ctx) =>
     .from('invoices as i')
     .join('documents as d', 'd.id', 'i.document_id')
     .leftJoin('vendors as v', 'v.id', 'i.vendor_id')
+    .leftJoin('users as us', 'us.id', 'i.submitted_by')
+    .leftJoin('users as ua', 'ua.id', 'i.approved_by')
     .where('i.company_id', ctx.companyId)
-    .select('i.*', 'd.original_name', 'd.mime_type', 'd.size_bytes', 'd.storage_key', 'v.name as vendor_name');
+    .select('i.*', 'd.original_name', 'd.mime_type', 'd.size_bytes', 'd.storage_key', 'v.name as vendor_name', 'us.name as submitted_by_name', 'ua.name as approved_by_name');
 
 // Header values are ASCII, so the client URL-encodes the name; strip any path and control characters.
 function fileNameFrom(req, ext) {
@@ -271,6 +280,93 @@ invoiceRoutes.post('/:id/validate', requirePermission('invoices.edit'), async (r
   const { id, status } = await findInvoice(req);
   if (status !== 'needs_review') throw new HttpError(409, 'Only invoices in Needs review can be re-validated');
   await db.transaction((trx) => runValidation(trx, req.ctx.tenantId, id));
+  res.json(await detail(req));
+});
+
+// Aditya: Week 5 — approval workflow (plan module 7). The client asks for actions, never statuses; every
+// action is a guarded status change with an audit record (reasons included), which is the approval history.
+// shortcut: single-step approval within the approver's limit; add amount-band chains (approval_rules/steps) if a pilot needs two approvers.
+const reasonSchema = z.object({ reason: z.string().trim().min(3, 'Give a reason (at least 3 characters)').max(500) }).strict();
+const submitSchema = z.object({ overrideReason: z.string().trim().min(3, 'Give an override reason (at least 3 characters)').max(500).optional() }).strict();
+const inr = (n) => n.toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+const bump = (row) => ({ row_version: row.row_version + 1 }); // open review tabs must reload after a workflow action
+
+invoiceRoutes.post('/:id/submit', requirePermission('invoices.edit'), async (req, res) => {
+  const body = submitSchema.parse(req.body ?? {});
+  const { tenantId, userId, ip, role } = req.ctx;
+  const row = await findInvoice(req);
+  if (row.status !== 'needs_review') throw new HttpError(409, 'Only invoices in Needs review can be submitted for approval');
+  await db.transaction(async (trx) => {
+    // Checked again here, so a stale screen cannot submit an invoice whose checks now fail.
+    const { failed } = await runValidation(trx, tenantId, row.id);
+    if (failed && !body.overrideReason) throw new HttpError(409, `${failed} check(s) failed. Fix them before submitting, or a Company Admin can submit with an override reason.`);
+    if (failed && !can(role, 'invoices.override')) throw new HttpError(403, 'Only a Company Admin can submit an invoice with failed checks');
+    await setStatus(trx, row, 'pending_approval', {
+      userId,
+      ip,
+      set: { submitted_by: userId, submitted_at: new Date(), rejection_reason: null, ...bump(row) },
+      details: { revision: row.revision, ...(failed && { failedChecks: failed, overrideReason: body.overrideReason }) },
+    });
+  });
+  res.json(await detail(req));
+});
+
+invoiceRoutes.post('/:id/approve', requirePermission('invoices.approve'), async (req, res) => {
+  const { tenantId, companyId, userId, ip } = req.ctx;
+  const row = await findInvoice(req);
+  if (row.status !== 'pending_approval') throw new HttpError(409, 'Only invoices pending approval can be approved');
+  await db.transaction(async (trx) => {
+    const t = scoped(trx, tenantId);
+    const { approval_limit: limit } = await t.from('user_company_access').where({ user_id: userId, company_id: companyId }).first('approval_limit');
+    const total = Number(row.grand_total ?? 0);
+    if (limit !== null && total > Number(limit)) throw new HttpError(403, `The grand total ${inr(total)} is above your approval limit of ${inr(Number(limit))}`);
+    // Segregation of duties (plan module 1): whoever edited this revision's data cannot approve it.
+    const { allow_self_approval: selfApproval } = await t.from('companies').where('id', companyId).first('allow_self_approval');
+    if (!selfApproval) {
+      const since = (await t.from('invoice_revisions').where('invoice_id', row.id).max({ at: 'created_at' }).first())?.at;
+      const edited = await t.from('invoice_field_changes').where({ invoice_id: row.id, changed_by: userId }).modify((q) => since && q.where('created_at', '>=', since)).first('id');
+      if (edited) throw new HttpError(403, 'You edited this invoice, so another approver must approve it (segregation of duties)');
+    }
+    await setStatus(trx, row, 'approved', { userId, ip, set: { approved_by: userId, approved_at: new Date(), ...bump(row) }, details: { revision: row.revision, grandTotal: total } });
+  });
+  res.json(await detail(req));
+});
+
+invoiceRoutes.post('/:id/reject', requirePermission('invoices.approve'), async (req, res) => {
+  const { reason } = reasonSchema.parse(req.body ?? {});
+  const row = await findInvoice(req);
+  if (row.status !== 'pending_approval') throw new HttpError(409, 'Only invoices pending approval can be rejected');
+  await db.transaction((trx) =>
+    setStatus(trx, row, 'needs_review', {
+      userId: req.ctx.userId,
+      ip: req.ctx.ip,
+      set: { rejection_reason: reason, submitted_by: null, submitted_at: null, ...bump(row) },
+      details: { revision: row.revision, reason },
+    }),
+  );
+  res.json(await detail(req));
+});
+
+// Revision of an approved invoice (plan module 6): the approved values are kept as a snapshot, the revision
+// number goes up and the invoice goes through review and approval again.
+invoiceRoutes.post('/:id/revise', requirePermission('invoices.edit'), async (req, res) => {
+  const { reason } = reasonSchema.parse(req.body ?? {});
+  const { tenantId, companyId, userId, ip } = req.ctx;
+  const row = await findInvoice(req);
+  if (row.status !== 'approved') throw new HttpError(409, 'Only approved invoices can be revised');
+  // shortcut: exported invoices cannot be revised yet; add a reversal row in the next export (plan Phase 2) when pilots need it.
+  if (row.export_batch_id) throw new HttpError(409, 'This invoice was already exported, so it cannot be revised here yet. Correct it in your accounting software.');
+  await db.transaction(async (trx) => {
+    const { inv, items } = await loadInvoice(trx, tenantId, row.id);
+    const snapshot = { values: fromDb(HEADER_FIELDS, inv), vendorId: row.vendor_id, lineItems: items.map((it) => fromDb(ITEM_FIELDS, it)), approved: { by: row.approved_by, at: row.approved_at } };
+    await scoped(trx, tenantId).insert('invoice_revisions', { id: uuidv7(), company_id: companyId, invoice_id: row.id, revision: row.revision, snapshot: JSON.stringify(snapshot), reason, created_by: userId });
+    await setStatus(trx, row, 'needs_review', {
+      userId,
+      ip,
+      set: { revision: row.revision + 1, approved_by: null, approved_at: null, submitted_by: null, submitted_at: null, rejection_reason: null, ...bump(row) },
+      details: { revision: row.revision + 1, reason },
+    });
+  });
   res.json(await detail(req));
 });
 

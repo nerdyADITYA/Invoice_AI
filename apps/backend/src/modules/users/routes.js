@@ -22,8 +22,9 @@ userRoutes.get('/', async (req, res) => {
     .join('users as u', 'u.id', 'a.user_id')
     .where('a.company_id', req.ctx.companyId)
     .orderBy('u.name')
-    .select('u.id', 'u.email', 'u.name', 'u.is_active as isActive', 'a.role');
-  res.json({ users: users.map((u) => ({ ...u, isActive: Boolean(u.isActive) })) });
+    .select('u.id', 'u.email', 'u.name', 'u.is_active as isActive', 'a.role', 'a.approval_limit as approvalLimit');
+  // Aditya: Week 5 — approval limit per user (null = no limit).
+  res.json({ users: users.map((u) => ({ ...u, isActive: Boolean(u.isActive), approvalLimit: u.approvalLimit === null ? null : Number(u.approvalLimit) })) });
 });
 
 const createSchema = z.object({ email: emailSchema, name: nameSchema, password: passwordSchema, role: z.enum(ROLES) });
@@ -52,7 +53,8 @@ userRoutes.post('/', async (req, res) => {
   res.status(201).json({ id });
 });
 
-const updateSchema = z.object({ role: z.enum(ROLES).optional(), isActive: z.boolean().optional() });
+// Aditya: Week 5 — approvalLimit in rupees; null removes the limit.
+const updateSchema = z.object({ role: z.enum(ROLES).optional(), isActive: z.boolean().optional(), approvalLimit: z.number().nonnegative().max(1e15).nullable().optional() }).strict();
 
 userRoutes.patch('/:id', async (req, res) => {
   const body = updateSchema.parse(req.body);
@@ -64,6 +66,7 @@ userRoutes.patch('/:id', async (req, res) => {
     const access = await t.from('user_company_access').where({ user_id: req.params.id, company_id: companyId }).first('role');
     if (!access) throw new HttpError(404, 'User not found');
     if (body.role) await t.from('user_company_access').where({ user_id: req.params.id, company_id: companyId }).update({ role: body.role });
+    if (body.approvalLimit !== undefined) await t.from('user_company_access').where({ user_id: req.params.id, company_id: companyId }).update({ approval_limit: body.approvalLimit });
     if (body.isActive !== undefined) {
       // Aditya: reactivating counts against the on-prem licence (the user itself is excluded so re-saving an active user is fine).
       if (body.isActive) await assertWithinLicense(trx, req.app.locals.license, 'users', req.params.id);

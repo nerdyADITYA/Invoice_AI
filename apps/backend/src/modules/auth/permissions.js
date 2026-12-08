@@ -10,6 +10,11 @@ const PERMISSIONS = {
   'invoices.upload': ['company_admin', 'accountant'],
   // Aditya: Week 4 — reviewing and correcting invoices (plan module 6: only accountants and company admins edit).
   'invoices.edit': ['company_admin', 'accountant'],
+  // Aditya: Week 5 — approvals (within each user's approval limit), submitting despite failed checks
+  // (audited, admins only) and Excel export (plan module 1 roles).
+  'invoices.approve': ['company_admin', 'approver'],
+  'invoices.override': ['company_admin'],
+  'invoices.export': ['company_admin', 'accountant'],
 };
 
 export const can = (role, permission) => PERMISSIONS[permission]?.includes(role) ?? false;

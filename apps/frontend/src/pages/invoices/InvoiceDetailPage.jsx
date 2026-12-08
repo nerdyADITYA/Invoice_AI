@@ -10,7 +10,7 @@ import { api } from '../../services/api.js';
 // pdf.js is large, so it loads only when an invoice is opened.
 const DocumentViewer = lazy(() => import('../../components/DocumentViewer.jsx'));
 
-export default function InvoiceDetailPage({ id, canUpload, onBack }) {
+export default function InvoiceDetailPage({ id, canUpload, canApprove, canOverride, onBack }) {
   const [invoice, setInvoice] = useState(null);
   const [docBlob, setDocBlob] = useState(null);
   const [error, setError] = useState(null);
@@ -44,15 +44,28 @@ export default function InvoiceDetailPage({ id, canUpload, onBack }) {
   }, [dirty]);
   const back = () => (!dirty || window.confirm('Discard unsaved changes?')) && onBack();
 
-  async function action(path, confirmText) {
+  async function action(path, confirmText, body) {
     if (confirmText && !window.confirm(confirmText)) return;
     setError(null);
     try {
-      await api(`/invoices/${id}/${path}`, { method: 'POST' });
+      await api(`/invoices/${id}/${path}`, { method: 'POST', body });
       await load();
     } catch (err) {
-      setError(err.message);
+      setError(err.data?.details?.[0]?.message ?? err.message);
     }
+  }
+
+  // Aditya: Week 5 — reject and revise need a reason; a Company Admin can submit despite failed checks
+  // with an override reason (both recorded in the history).
+  const withReason = (path, question) => {
+    const reason = window.prompt(question);
+    if (reason !== null) action(path, null, { reason });
+  };
+  function submit() {
+    if (invoice.validation?.failed && canOverride) {
+      const overrideReason = window.prompt(`${invoice.validation.failed} check(s) failed. Submit anyway? Give the reason for overriding them:`);
+      if (overrideReason !== null) action('submit', null, { overrideReason });
+    } else action('submit');
   }
 
   const editable = canUpload && invoice?.status === 'needs_review';
@@ -81,7 +94,28 @@ export default function InvoiceDetailPage({ id, canUpload, onBack }) {
             Re-extract
           </button>
         )}
+        {editable && (
+          <button className="btn" onClick={submit} disabled={dirty} title={dirty ? 'Save your changes first' : 'Send to an approver'}>
+            Submit for approval
+          </button>
+        )}
+        {canApprove && invoice?.status === 'pending_approval' && (
+          <>
+            <button className="btn-secondary" onClick={() => withReason('reject', 'Why are you rejecting this invoice? The reviewer will see this.')}>
+              Reject
+            </button>
+            <button className="btn" onClick={() => action('approve')}>
+              Approve
+            </button>
+          </>
+        )}
+        {canUpload && invoice?.status === 'approved' && !invoice.exported && (
+          <button className="btn-secondary" onClick={() => withReason('revise', 'Why does this approved invoice need a revision? It will need approval again.')}>
+            Request revision
+          </button>
+        )}
       </div>
+      {invoice && <WorkflowNote invoice={invoice} />}
       {error && (
         <p role="alert" className="text-sm text-red-600">
           {error}
@@ -151,4 +185,25 @@ function ProcessingProgress({ invoice }) {
       </p>
     </div>
   );
+}
+
+// Aditya: Week 5 — where the invoice stands in the approval workflow, in one line.
+function WorkflowNote({ invoice }) {
+  const when = (at) => new Date(at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const revision = invoice.revision > 1 ? ` · revision ${invoice.revision}` : '';
+  if (invoice.status === 'needs_review' && invoice.rejectionReason) {
+    return <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Returned by the approver: {invoice.rejectionReason}{revision}</p>;
+  }
+  if (invoice.status === 'pending_approval') {
+    return <p className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-900">Submitted by {invoice.submitted?.by} on {when(invoice.submitted?.at)}, waiting for approval{revision}.</p>;
+  }
+  if (invoice.status === 'approved') {
+    return (
+      <p className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-900">
+        Approved by {invoice.approved?.by} on {when(invoice.approved?.at)}{revision}.{' '}
+        {invoice.exported ? `Exported to Excel on ${when(invoice.exported.at)}, so it can no longer be changed here.` : 'Read-only; use Request revision to change it.'}
+      </p>
+    );
+  }
+  return null;
 }

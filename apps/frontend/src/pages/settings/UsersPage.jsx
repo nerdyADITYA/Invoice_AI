@@ -9,7 +9,7 @@ const ROLES = [
   ['viewer', 'Viewer'],
 ];
 
-export default function UsersPage({ currentUserId }) {
+export default function UsersPage({ currentUserId, company, onCompanyChanged }) {
   const [users, setUsers] = useState([]);
   const [error, setError] = useState(null);
 
@@ -38,6 +38,12 @@ export default function UsersPage({ currentUserId }) {
   }
 
   const update = (id, body) => run(() => api(`/users/${id}`, { method: 'PATCH', body }));
+  // Aditya: Week 5 — approval limit in rupees (blank = no limit), saved when the field loses focus.
+  const saveLimit = (u, text) => {
+    const value = text.trim() === '' ? null : Number(text.replace(/,/g, ''));
+    if (value !== null && !(value >= 0)) return setError('Approval limit must be a number of rupees, or blank for no limit');
+    if (value !== u.approvalLimit) update(u.id, { approvalLimit: value });
+  };
 
   return (
     <div className="space-y-6">
@@ -54,6 +60,7 @@ export default function UsersPage({ currentUserId }) {
               <th className="py-2">Name</th>
               <th>Email</th>
               <th>Role</th>
+              <th>Approval limit (₹)</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -74,6 +81,21 @@ export default function UsersPage({ currentUserId }) {
                     </select>
                   </td>
                   <td>
+                    {['approver', 'company_admin'].includes(u.role) && (
+                      <input
+                        key={`${u.id}-${u.approvalLimit}`}
+                        className="input w-36 py-1"
+                        inputMode="decimal"
+                        placeholder="No limit"
+                        aria-label={`Approval limit for ${u.name}`}
+                        defaultValue={u.approvalLimit ?? ''}
+                        disabled={self}
+                        title={self ? 'Another company admin can change your limit' : 'Blank means no limit'}
+                        onBlur={(e) => saveLimit(u, e.target.value)}
+                      />
+                    )}
+                  </td>
+                  <td>
                     {self ? (
                       'You'
                     ) : (
@@ -87,6 +109,22 @@ export default function UsersPage({ currentUserId }) {
             })}
           </tbody>
         </table>
+      </section>
+
+      <section className="card space-y-2">
+        <h2 className="text-lg font-semibold">Approvals</h2>
+        <p className="text-sm text-slate-600">
+          Company Admins and Approvers can approve invoices up to their approval limit. Someone who edited an invoice cannot approve it, so another
+          person checks every correction.
+        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={company.allowSelfApproval}
+            onChange={(e) => run(() => api(`/companies/${company.id}/approval-settings`, { method: 'PATCH', body: { allowSelfApproval: e.target.checked } })).then(onCompanyChanged)}
+          />
+          Let people approve invoices they edited themselves (for very small teams; every change of this setting is recorded)
+        </label>
       </section>
 
       <form onSubmit={addUser} className="card grid gap-3 sm:grid-cols-2">

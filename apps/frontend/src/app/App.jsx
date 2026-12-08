@@ -5,6 +5,7 @@ import LoginPage from '../pages/auth/LoginPage.jsx';
 import DashboardPage from '../pages/dashboard/DashboardPage.jsx';
 import InvoiceDetailPage from '../pages/invoices/InvoiceDetailPage.jsx';
 import InvoicesPage from '../pages/invoices/InvoicesPage.jsx';
+import ExportsPage from '../pages/exports/ExportsPage.jsx';
 import VendorsPage from '../pages/vendors/VendorsPage.jsx';
 import TenantsPage from '../pages/settings/TenantsPage.jsx';
 import UsersPage from '../pages/settings/UsersPage.jsx';
@@ -32,9 +33,11 @@ export default function App() {
   const isAdmin = company?.role === 'company_admin';
   // Aditya: mirrors the backend's vendors.manage / invoices.upload permissions (the server still enforces them).
   const canEdit = isAdmin || company?.role === 'accountant';
+  // Aditya: Week 5 — mirrors invoices.approve (admins and approvers) and invoices.export (same roles as editing).
+  const canApprove = isAdmin || company?.role === 'approver';
   const pages = me.user.isSuperAdmin
     ? { tenants: 'Tenants' }
-    : { dashboard: 'Dashboard', ...(company && { invoices: 'Invoices', vendors: 'Vendors' }), ...(isAdmin && { users: 'Users' }) };
+    : { dashboard: 'Dashboard', ...(company && { invoices: 'Invoices', vendors: 'Vendors' }), ...(canEdit && { exports: 'Exports' }), ...(isAdmin && { users: 'Users' }) };
   const current = pages[page] ? page : Object.keys(pages)[0];
 
   return (
@@ -92,12 +95,13 @@ export default function App() {
         {current === 'dashboard' && <DashboardPage me={me} company={company} />}
         {current === 'invoices' &&
           (openInvoiceId ? (
-            <InvoiceDetailPage key={openInvoiceId} id={openInvoiceId} canUpload={canEdit} onBack={() => setOpenInvoiceId(null)} />
+            <InvoiceDetailPage key={openInvoiceId} id={openInvoiceId} canUpload={canEdit} canApprove={canApprove} canOverride={isAdmin} onBack={() => setOpenInvoiceId(null)} />
           ) : (
             <InvoicesPage key={company.id} canUpload={canEdit} onOpen={setOpenInvoiceId} />
           ))}
         {current === 'vendors' && <VendorsPage key={company.id} canManage={canEdit} />}
-        {current === 'users' && <UsersPage key={company.id} currentUserId={me.user.id} />}
+        {current === 'exports' && <ExportsPage key={company.id} />}
+        {current === 'users' && <UsersPage key={company.id} currentUserId={me.user.id} company={company} onCompanyChanged={loadMe} />}
         {current === 'tenants' && <TenantsPage />}
       </main>
     </div>

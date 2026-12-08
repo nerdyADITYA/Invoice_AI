@@ -5,6 +5,7 @@ import { authenticate, companyContext, requireSuperAdmin } from './middleware/au
 import { errorHandler, HttpError } from './middleware/errors.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { companyRoutes } from './modules/companies/routes.js';
+import { exportRoutes } from './modules/exports/routes.js';
 import { invoiceRoutes } from './modules/invoices/routes.js';
 import { isExpired } from './modules/license/license.js';
 import { tenantRoutes } from './modules/tenants/routes.js';
@@ -37,6 +38,8 @@ export function createApp({ license = null, storage = null, queue = null, scanFi
   api.use('/users', authenticate, companyContext, userRoutes);
   api.use('/vendors', authenticate, companyContext, vendorRoutes);
   api.use('/invoices', authenticate, companyContext, invoiceRoutes);
+  // Aditya: Week 5 — Excel export batches.
+  api.use('/exports', authenticate, companyContext, exportRoutes);
 
   app.use('/api/v1', api);
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));

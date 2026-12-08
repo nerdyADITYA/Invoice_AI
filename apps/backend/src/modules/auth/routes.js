@@ -136,7 +136,8 @@ authRoutes.get('/me', authenticate, async (req, res) => {
         .join('companies as c', 'c.id', 'a.company_id')
         .where({ 'a.user_id': req.user.id, 'c.status': 'active' })
         .orderBy('c.name')
-        .select('c.id', 'c.name', 'c.gstin', 'a.role')
+        // Aditya: Week 5 — approval limit and the self-approval setting, so the UI can explain approval rules.
+        .select('c.id', 'c.name', 'c.gstin', 'a.role', 'a.approval_limit as approvalLimit', 'c.allow_self_approval as allowSelfApproval')
     : [];
-  res.json({ user: req.user, companies });
+  res.json({ user: req.user, companies: companies.map((c) => ({ ...c, approvalLimit: c.approvalLimit === null ? null : Number(c.approvalLimit), allowSelfApproval: Boolean(c.allowSelfApproval) })) });
 });

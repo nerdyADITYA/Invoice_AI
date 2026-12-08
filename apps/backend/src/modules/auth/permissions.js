@@ -5,6 +5,9 @@ export const ROLES = ['company_admin', 'accountant', 'approver', 'viewer'];
 const PERMISSIONS = {
   'company.manage': ['company_admin'],
   'users.manage': ['company_admin'],
+  // Aditya: Week 2 — vendors and invoice intake. Approvers and viewers can read but not change.
+  'vendors.manage': ['company_admin', 'accountant'],
+  'invoices.upload': ['company_admin', 'accountant'],
 };
 
 export const can = (role, permission) => PERMISSIONS[permission]?.includes(role) ?? false;

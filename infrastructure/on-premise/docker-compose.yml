@@ -1,5 +1,6 @@
 # Aditya: on-premise deployment. Runs the same versioned images as the cloud release (plan section 11),
-# with a signed licence, HTTPS, health checks, restart policies and log rotation. MySQL is not exposed.
+# with a signed licence, HTTPS, health checks, restart policies and log rotation. MySQL, Redis and ClamAV
+# are only reachable inside the Compose network. Uploaded documents live in the `documents` volume.
 name: invoice-ai
 
 x-defaults: &defaults
@@ -9,6 +10,18 @@ x-defaults: &defaults
     options:
       max-size: "10m"
       max-file: "5"
+
+x-backend-env: &backend-env
+  DATABASE_URL: mysql://invoice_ai:${MYSQL_PASSWORD}@mysql:3306/invoice_ai
+  JWT_SECRET: ${JWT_SECRET:?set in .env}
+  LICENSE_FILE: /run/invoice-ai/license.json
+  # MySQL is only reachable on the private Compose network.
+  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+  REDIS_URL: redis://redis:6379
+  STORAGE_DIR: /data/documents
+  CLAMAV_HOST: clamav
+  AI_SERVICE_URL: http://ai-service:8000
+  AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
 
 services:
   mysql:
@@ -27,19 +40,35 @@ services:
       timeout: 5s
       retries: 30
 
+  redis:
+    <<: *defaults
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clamav:
+    <<: *defaults
+    image: clamav/clamav:stable
+    volumes:
+      - clamav-data:/var/lib/clamav
+
   backend:
     <<: *defaults
     image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-backend:${VERSION:?set in .env}
-    environment:
-      DATABASE_URL: mysql://invoice_ai:${MYSQL_PASSWORD}@mysql:3306/invoice_ai
-      JWT_SECRET: ${JWT_SECRET:?set in .env}
-      LICENSE_FILE: /run/invoice-ai/license.json
-      # MySQL is only reachable on the private Compose network.
-      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+    environment: *backend-env
     volumes:
       - ./license.json:/run/invoice-ai/license.json:ro
+      - documents:/data/documents
     depends_on:
       mysql:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -48,9 +77,24 @@ services:
       retries: 6
       start_period: 30s
 
+  worker:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-backend:${VERSION:?set in .env}
+    command: ["node", "apps/backend/src/worker.js"]
+    environment: *backend-env
+    volumes:
+      - ./license.json:/run/invoice-ai/license.json:ro
+      - documents:/data/documents
+    depends_on:
+      # Started after the backend is healthy, i.e. after migrations have run.
+      backend:
+        condition: service_healthy
+
   ai-service:
     <<: *defaults
     image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-ai-service:${VERSION:?set in .env}
+    environment:
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/internal/v1/health', timeout=3)"]
       interval: 10s
@@ -80,3 +124,6 @@ services:
 
 volumes:
   mysql-data:
+  redis-data:
+  clamav-data:
+  documents:

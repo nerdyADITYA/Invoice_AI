@@ -5,14 +5,17 @@ import { authenticate, companyContext, requireSuperAdmin } from './middleware/au
 import { errorHandler, HttpError } from './middleware/errors.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { companyRoutes } from './modules/companies/routes.js';
+import { invoiceRoutes } from './modules/invoices/routes.js';
 import { isExpired } from './modules/license/license.js';
 import { tenantRoutes } from './modules/tenants/routes.js';
 import { userRoutes } from './modules/users/routes.js';
+import { vendorRoutes } from './modules/vendors/routes.js';
 
-// Aditya: `license` is the verified on-prem licence (null in the cloud); routes read it from app.locals.
-export function createApp({ license = null } = {}) {
+// Aditya: services are passed in (server.js builds real ones, tests pass fakes) and read by routes from app.locals.
+// license: verified on-prem licence or null; storage: document store; queue: { enqueue }; scanFile: malware scan or null.
+export function createApp({ license = null, storage = null, queue = null, scanFile = null } = {}) {
   const app = express();
-  app.locals.license = license;
+  Object.assign(app.locals, { license, storage, queue, scanFile });
   // Behind Nginx on the Docker network; trust it for the client IP used in audit logs and rate limiting.
   app.set('trust proxy', 'loopback, uniquelocal');
   app.disable('x-powered-by');
@@ -32,6 +35,8 @@ export function createApp({ license = null } = {}) {
   api.use('/tenants', authenticate, requireSuperAdmin, tenantRoutes);
   api.use('/companies', authenticate, companyContext, companyRoutes);
   api.use('/users', authenticate, companyContext, userRoutes);
+  api.use('/vendors', authenticate, companyContext, vendorRoutes);
+  api.use('/invoices', authenticate, companyContext, invoiceRoutes);
 
   app.use('/api/v1', api);
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));

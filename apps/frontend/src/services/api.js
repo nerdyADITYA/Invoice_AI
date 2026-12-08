@@ -24,12 +24,17 @@ export function refreshSession() {
   return refreshing;
 }
 
-export async function api(path, { method = 'GET', body } = {}, retry = true) {
-  const headers = { 'Content-Type': 'application/json' };
+// Aditya: `file` sends a File/Blob as the raw body (uploads and imports; the name goes URL-encoded in
+// X-File-Name); `as: 'blob'` returns the response as a Blob (original documents).
+export async function api(path, options = {}, retry = true) {
+  const { method = 'GET', body, file, as } = options;
+  const headers = { 'Content-Type': file ? 'application/octet-stream' : 'application/json' };
+  if (file?.name) headers['X-File-Name'] = encodeURIComponent(file.name);
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (companyId) headers['X-Company-Id'] = companyId;
-  const res = await fetch(`/api/v1${path}`, { method, headers, body: body && JSON.stringify(body) });
-  if (res.status === 401 && retry && (await refreshSession())) return api(path, { method, body }, false);
+  const res = await fetch(`/api/v1${path}`, { method, headers, body: file ?? (body && JSON.stringify(body)) });
+  if (res.status === 401 && retry && (await refreshSession())) return api(path, options, false);
+  if (res.ok && as === 'blob') return res.blob();
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new Error(data?.error ?? `Request failed (${res.status})`), { status: res.status, data });
   return data;

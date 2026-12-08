@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Aditya: consistent online MySQL backup (no downtime). Prints the backup path on stdout.
+# Aditya: online backup (no downtime) of the database and the uploaded documents. Prints the database
+# backup path on stdout; documents go next to it as <same name>.documents.tar.gz.
 # The file name carries the running VERSION so rollback.sh knows which release matches the data.
-# shortcut: database only; add the document storage volume here when Week 2 adds invoice uploads.
+# Database first, then documents: every document the database refers to was stored before its row.
+# shortcut: documents are copied in full each time; switch to incremental copies (e.g. rsync) once the archive grows large.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -15,6 +17,10 @@ docker compose exec -T mysql sh -c \
   | gzip > "$file.partial"
 mv "$file.partial" "$file"
 
-find backups -name 'invoice-ai-*.sql.gz' -mtime +"${keep_days:-30}" -delete
+docs="${file%.sql.gz}.documents.tar.gz"
+docker compose exec -T backend tar -C /data/documents -czf - . > "$docs.partial"
+mv "$docs.partial" "$docs"
+
+find backups -name 'invoice-ai-*.gz' -mtime +"${keep_days:-30}" -delete
 echo "Backup written: $file" >&2
 echo "$file"

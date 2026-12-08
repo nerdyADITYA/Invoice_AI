@@ -18,15 +18,17 @@ export async function startApp(options) {
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
 
-  async function call(method, path, { token, company, body, cookie } = {}) {
-    const headers = { 'Content-Type': 'application/json' };
+  // Aditya: `file` sends a Buffer as the raw body (uploads/imports); non-JSON responses come back as a Buffer.
+  async function call(method, path, { token, company, body, cookie, file, headers: extra } = {}) {
+    const headers = { 'Content-Type': file ? 'application/octet-stream' : 'application/json', ...extra };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (company) headers['X-Company-Id'] = company;
     if (cookie) headers.Cookie = cookie;
-    const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
-    const text = await res.text();
+    const res = await fetch(base + path, { method, headers, body: file ?? (body && JSON.stringify(body)) });
+    const raw = Buffer.from(await res.arrayBuffer());
+    const isJson = res.headers.get('content-type')?.includes('json');
     const setCookie = res.headers.getSetCookie().find((c) => c.startsWith('refresh_token='));
-    return { status: res.status, body: text ? JSON.parse(text) : null, cookie: setCookie?.split(';')[0] };
+    return { status: res.status, body: isJson ? JSON.parse(raw.toString()) : raw.length ? raw : null, headers: res.headers, cookie: setCookie?.split(';')[0] };
   }
 
   return {

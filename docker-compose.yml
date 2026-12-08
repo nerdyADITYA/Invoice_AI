@@ -1,5 +1,16 @@
-# Aditya: Week 1 stack (MySQL, backend, AI service, frontend behind Nginx).
-# Redis and the job worker are added in Week 2 with the processing queue.
+# Aditya: development stack — MySQL, Redis (job queue), ClamAV (upload scanning), backend API, worker,
+# AI service, and the frontend behind Nginx. Infrastructure ports bind to 127.0.0.1 only, for local `npm run dev`.
+x-backend-env: &backend-env
+  DATABASE_URL: mysql://invoice_ai:${MYSQL_PASSWORD}@mysql:3306/invoice_ai
+  JWT_SECRET: ${JWT_SECRET:?set in .env}
+  # MySQL is only reachable on the private Compose network; replace with TLS for production (Week 7).
+  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+  REDIS_URL: redis://redis:6379
+  STORAGE_DIR: /data/documents
+  CLAMAV_HOST: clamav
+  AI_SERVICE_URL: http://ai-service:8000
+  AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
+
 services:
   mysql:
     image: mysql:8.4
@@ -9,7 +20,7 @@ services:
       MYSQL_USER: invoice_ai
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set in .env}
     ports:
-      # Aditya: host port defaults to 13306 so it doesn't clash with a locally installed MySQL on 3306.
+      # Host port defaults to 13306 so it doesn't clash with a locally installed MySQL on 3306.
       - "127.0.0.1:${MYSQL_HOST_PORT:-13306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
@@ -20,21 +31,60 @@ services:
       timeout: 5s
       retries: 30
 
+  redis:
+    image: redis:7-alpine
+    # Append-only file so queued jobs survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-16379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clamav:
+    image: clamav/clamav:stable
+    ports:
+      - "127.0.0.1:${CLAMAV_HOST_PORT:-13310}:3310"
+    volumes:
+      - clamav-data:/var/lib/clamav
+
   backend:
     build:
       context: .
       dockerfile: apps/backend/Dockerfile
-    environment:
-      DATABASE_URL: mysql://invoice_ai:${MYSQL_PASSWORD}@mysql:3306/invoice_ai
-      JWT_SECRET: ${JWT_SECRET:?set in .env}
-      # Aditya: MySQL is only reachable on the private Compose network; replace with TLS for production (Week 7).
-      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+    environment: *backend-env
+    volumes:
+      - documents:/data/documents
     depends_on:
       mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    command: ["node", "apps/backend/src/worker.js"]
+    environment: *backend-env
+    volumes:
+      - documents:/data/documents
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
         condition: service_healthy
 
   ai-service:
     build: apps/ai-service
+    environment:
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
+    ports:
+      - "127.0.0.1:${AI_SERVICE_HOST_PORT:-18000}:8000"
 
   frontend:
     build:
@@ -47,3 +97,6 @@ services:
 
 volumes:
   mysql-data:
+  redis-data:
+  clamav-data:
+  documents:

@@ -19,7 +19,9 @@ images=("$registry/invoice-ai-backend:$version" "$registry/invoice-ai-frontend:$
 docker build -t "${images[0]}" -f apps/backend/Dockerfile .
 docker build -t "${images[1]}" -f apps/frontend/Dockerfile .
 docker build -t "${images[2]}" apps/ai-service
-docker image inspect mysql:8.4 > /dev/null 2>&1 || docker pull mysql:8.4
+# Aditya: third-party images the on-prem stack needs, bundled so offline installs work.
+third_party=(mysql:8.4 redis:7-alpine clamav/clamav:stable)
+for image in "${third_party[@]}"; do docker image inspect "$image" > /dev/null 2>&1 || docker pull "$image"; done
 
 out="dist/release/invoice-ai-$version"
 rm -rf "$out"
@@ -28,6 +30,6 @@ cp infrastructure/on-premise/{docker-compose.yml,nginx-tls.conf.template,.env.ex
 cp docs/deployment/on-premise.md "$out/README.md"
 sed -i.bak -e "s/^VERSION=.*/VERSION=$version/" -e "s/^IMAGE_REGISTRY=.*/IMAGE_REGISTRY=$registry/" "$out/.env.example" && rm -f "$out/.env.example.bak"
 chmod +x "$out"/*.sh
-docker save -o "$out/images.tar" "${images[@]}" mysql:8.4
+docker save -o "$out/images.tar" "${images[@]}" "${third_party[@]}"
 
 echo "Release $version ($(git rev-parse --short HEAD 2>/dev/null || echo 'no commit')) -> $out"

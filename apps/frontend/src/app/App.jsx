@@ -1,8 +1,11 @@
 // Aditya: app shell — restores the session, picks the active company, and switches between pages.
-// shortcut: page switching via state; add a router once invoice pages need deep links (Week 2).
+// shortcut: page switching via state, so invoice links can't be bookmarked; add a router when notifications need deep links (Week 6).
 import { useCallback, useEffect, useState } from 'react';
 import LoginPage from '../pages/auth/LoginPage.jsx';
 import DashboardPage from '../pages/dashboard/DashboardPage.jsx';
+import InvoiceDetailPage from '../pages/invoices/InvoiceDetailPage.jsx';
+import InvoicesPage from '../pages/invoices/InvoicesPage.jsx';
+import VendorsPage from '../pages/vendors/VendorsPage.jsx';
 import TenantsPage from '../pages/settings/TenantsPage.jsx';
 import UsersPage from '../pages/settings/UsersPage.jsx';
 import { api, getCompanyId, logout, refreshSession, setCompanyId } from '../services/api.js';
@@ -10,6 +13,7 @@ import { api, getCompanyId, logout, refreshSession, setCompanyId } from '../serv
 export default function App() {
   const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
   const [page, setPage] = useState('dashboard');
+  const [openInvoiceId, setOpenInvoiceId] = useState(null);
 
   const loadMe = useCallback(async () => {
     const data = await api('/auth/me');
@@ -26,7 +30,11 @@ export default function App() {
 
   const company = me.companies.find((c) => c.id === getCompanyId());
   const isAdmin = company?.role === 'company_admin';
-  const pages = me.user.isSuperAdmin ? { tenants: 'Tenants' } : { dashboard: 'Dashboard', ...(isAdmin && { users: 'Users' }) };
+  // Aditya: mirrors the backend's vendors.manage / invoices.upload permissions (the server still enforces them).
+  const canEdit = isAdmin || company?.role === 'accountant';
+  const pages = me.user.isSuperAdmin
+    ? { tenants: 'Tenants' }
+    : { dashboard: 'Dashboard', ...(company && { invoices: 'Invoices', vendors: 'Vendors' }), ...(isAdmin && { users: 'Users' }) };
   const current = pages[page] ? page : Object.keys(pages)[0];
 
   return (
@@ -35,7 +43,13 @@ export default function App() {
         <span className="font-semibold text-indigo-700">Invoice AI</span>
         <nav className="flex gap-1">
           {Object.entries(pages).map(([key, label]) => (
-            <button key={key} onClick={() => setPage(key)} className={`rounded-md px-3 py-1.5 text-sm ${current === key ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`}>
+            <button
+              key={key}
+              onClick={() => {
+                setPage(key);
+                setOpenInvoiceId(null);
+              }}
+              className={`rounded-md px-3 py-1.5 text-sm ${current === key ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`}>
               {label}
             </button>
           ))}
@@ -49,6 +63,7 @@ export default function App() {
                 value={company?.id ?? ''}
                 onChange={(e) => {
                   setCompanyId(e.target.value);
+                  setOpenInvoiceId(null);
                   loadMe();
                 }}
               >
@@ -74,6 +89,13 @@ export default function App() {
       </header>
       <main className="mx-auto max-w-5xl p-6">
         {current === 'dashboard' && <DashboardPage me={me} company={company} />}
+        {current === 'invoices' &&
+          (openInvoiceId ? (
+            <InvoiceDetailPage key={openInvoiceId} id={openInvoiceId} canUpload={canEdit} onBack={() => setOpenInvoiceId(null)} />
+          ) : (
+            <InvoicesPage key={company.id} canUpload={canEdit} onOpen={setOpenInvoiceId} />
+          ))}
+        {current === 'vendors' && <VendorsPage key={company.id} canManage={canEdit} />}
         {current === 'users' && <UsersPage key={company.id} currentUserId={me.user.id} />}
         {current === 'tenants' && <TenantsPage />}
       </main>

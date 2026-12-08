@@ -2,7 +2,9 @@
 
 <!-- Aditya: install, operate, upgrade and roll back guide for on-prem customers; shipped as README.md in each release package. -->
 
-Invoice AI runs as four Docker containers on one Linux server: web (Nginx + app), backend API, AI service, MySQL. Everything is in this folder; nothing needs internet access unless you pull images from a registry.
+Invoice AI runs as seven Docker containers on one Linux server: web (Nginx + app), backend API, background worker, AI service, MySQL, Redis (job queue) and ClamAV (scans every uploaded file for malware). Everything is in this folder; nothing needs internet access unless you pull images from a registry.
+
+ClamAV updates its virus signatures from the internet. On a server with no internet access it keeps using the signatures bundled in the release, which get older over time; allow outbound access to `database.clamav.net` if you can. ClamAV also needs about 2–3 GB of memory on its own, and takes a few minutes after each start before uploads are accepted.
 
 ## 1. Server requirements
 
@@ -10,7 +12,7 @@ Invoice AI runs as four Docker containers on one Linux server: web (Nginx + app)
 |---|---|---|
 | OS | 64-bit Linux (Ubuntu 22.04/24.04, RHEL 9) | same |
 | CPU | 4 cores | 8 cores |
-| Memory | 8 GB | 16 GB |
+| Memory | 8 GB (ClamAV alone uses 2–3 GB) | 16 GB |
 | Disk | 100 GB SSD | 250 GB SSD, plus separate backup storage |
 | Software | Docker Engine 24+ with the Compose plugin | same |
 
@@ -65,7 +67,7 @@ docker compose restart backend
 ./backup.sh
 ```
 
-Takes a consistent backup without downtime into `backups/invoice-ai-<version>-<date>-<time>.sql.gz` and deletes backups older than `BACKUP_KEEP_DAYS`. Run it daily from cron and copy `backups/` to another machine:
+Takes a consistent backup without downtime: the database into `backups/invoice-ai-<version>-<date>-<time>.sql.gz` and the uploaded invoice documents into a matching `.documents.tar.gz`. Keep both files together. It deletes backups older than `BACKUP_KEEP_DAYS`. The documents file holds every invoice ever uploaded, so it grows over time; check the backup disk has room. Run it daily from cron and copy `backups/` to another machine:
 
 ```cron
 30 1 * * * cd /opt/invoice-ai && ./backup.sh >> backups/backup.log 2>&1

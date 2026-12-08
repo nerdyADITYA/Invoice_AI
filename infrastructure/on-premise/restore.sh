@@ -18,7 +18,14 @@ if [ "${ASSUME_YES:-}" != "1" ]; then
   [ "$answer" = "RESTORE" ] || { echo "Aborted." >&2; exit 1; }
 fi
 
-docker compose stop backend
+docker compose stop backend worker
+# Aditya: documents are immutable, so extracting only adds back missing files; newer files are left in place.
+docs="${file%.sql.gz}.documents.tar.gz"
+if [ -f "$docs" ]; then
+  docker compose run --rm --no-deps -T --entrypoint tar backend -C /data/documents -xzf - < "$docs"
+else
+  echo "WARNING: no documents backup next to $file; only the database is restored." >&2
+fi
 docker compose exec -T mysql sh -c \
   'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -e "DROP DATABASE IF EXISTS $MYSQL_DATABASE; CREATE DATABASE $MYSQL_DATABASE"'
 gunzip -c "$file" | docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$MYSQL_DATABASE"'

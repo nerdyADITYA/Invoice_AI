@@ -191,7 +191,8 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
     <div className="space-y-4 text-sm" onKeyDown={onKeyDown}>
       {editable && (
         <div className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-slate-200 bg-white py-2">
-          <button className="btn" onClick={save} disabled={!dirty || busy} title="Ctrl+S">
+          {/* Aditya: Save is enabled only once a value has changed; the tooltip says so instead of leaving it unexplained. */}
+          <button className="btn" onClick={save} disabled={!dirty || busy} title={dirty ? 'Save changes (Ctrl+S)' : 'No changes to save yet: edit a value first'}>
             {busy ? 'Saving…' : 'Save'}
           </button>
           <button className="btn-secondary" onClick={recalculate} disabled={busy}>

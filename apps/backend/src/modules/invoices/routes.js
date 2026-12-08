@@ -179,7 +179,16 @@ async function detail(req) {
     validatedAt: row.validated_at,
     vendorSuggestions,
     extraction: latest ? extractionToApi(latest) : null,
+    // Aditya: the model call reports no progress, so the waiting screen estimates it from how long this
+    // company's recent extractions took (null until there is a first one).
+    typicalProcessingMs: ['queued', 'processing'].includes(row.status) ? await typicalProcessingMs(req) : undefined,
   };
+}
+
+// shortcut: plain average of the last 10 runs; switch to a median if one slow outlier skews the estimate.
+async function typicalProcessingMs(req) {
+  const recent = await scoped(db, req.ctx.tenantId).from('extractions').where('company_id', req.ctx.companyId).orderBy('created_at', 'desc').limit(10).pluck('duration_ms');
+  return recent.length ? Math.round(recent.reduce((a, b) => a + b, 0) / recent.length) : null;
 }
 
 invoiceRoutes.get('/:id', async (req, res) => res.json(await detail(req)));

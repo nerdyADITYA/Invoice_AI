@@ -14,7 +14,7 @@ from .schema import InvoiceExtraction, from_llm, llm_schema
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434").rstrip("/")
 LLM_MODEL = os.environ.get("LLM_MODEL", "qwen2.5:7b")
 LLM_TIMEOUT_S = int(os.environ.get("LLM_TIMEOUT_S", "600"))
-PROMPT_VERSION = "v2"  # v2: every field required (see schema.llm_schema)
+PROMPT_VERSION = "v3"  # v2: every field required (see schema.llm_schema); v3: page text in visual layout order
 # shortcut: long documents are cut to fit the model context; chunk per page if multi-page eval accuracy suffers.
 MAX_PROMPT_CHARS = 24_000
 NUM_CTX = 8192
@@ -63,6 +63,8 @@ def extract(data: bytes) -> dict:
     values = parsed.model_dump()
     qr = doc.qr or {}
     words = [w for p in doc.pages for w in p.words]
+    for item in values["line_items"]:
+        repair_line(item, words)
     methods = {p.number: p.method for p in doc.pages}
     default_source = "text" if set(methods.values()) == {"text"} else "ocr+llm"
 
@@ -86,6 +88,33 @@ def extract(data: bytes) -> dict:
         "lineItems": line_items,
         "usage": {**usage, "durationMs": round((time.monotonic() - started) * 1000)},
     }
+
+
+def repair_line(item: dict, words: list[Word]) -> None:
+    """Aditya: the 7B model sometimes invents a line's rate or amount (9000 for a printed 7,950.00, or
+    4,360 ÷ 9 as the rate) even when the row is in its input. Unless its quantity, rate and taxable value
+    are all printed on the item's row, take the three numbers on that row that multiply out (left to right),
+    e.g. 9.00 × 7,950.00 = 71,550.00."""
+    if item.get("discount"):
+        return  # a discount column makes quantity × rate differ from the taxable value on purpose
+    # The row is found from its HSN code; shortcut: skipped when the code repeats on the page (two rows with
+    # the same HSN), anchor on the item's amount too if that proves common.
+    hsn = (item.get("hsn_sac") or "").strip()
+    anchors = [w for w in words if hsn and len(hsn) >= 4 and _norm(w.text) == _norm(hsn)]
+    if len(anchors) != 1:
+        return
+    anchor = anchors[0]
+    centre = (anchor.bbox[1] + anchor.bbox[3]) / 2
+    row = sorted((w for w in words if w.page == anchor.page and abs((w.bbox[1] + w.bbox[3]) / 2 - centre) < (anchor.bbox[3] - anchor.bbox[1]) / 2), key=lambda w: w.bbox[0])
+    numbers = [n for w in row if w is not anchor and (n := _number(w.text)) is not None and n > 0]
+    printed = lambda v: v is not None and any(abs(n - v) < 0.005 for n in numbers)  # noqa: E731
+    if all(printed(item.get(k)) for k in ("quantity", "rate", "taxable_value")):
+        return
+    triples = [(numbers[i], numbers[j], numbers[k], j) for i in range(len(numbers)) for j in range(i + 1, len(numbers)) for k in range(j + 1, len(numbers)) if abs(numbers[i] * numbers[j] - numbers[k]) <= 1]
+    if triples:
+        # Largest amount first (rules out serial no. × qty = GST rate), then the leftmost rate.
+        q, r, t, _ = min(triples, key=lambda x: (-x[2], x[3]))
+        item.update(quantity=q, rate=r, taxable_value=t)
 
 
 def _norm(s: str) -> str:

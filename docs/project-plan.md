@@ -348,7 +348,7 @@ Rule ID, message, severity (Passed / Warning / Failed), affected field, expected
 - **Import:** vendors, (Phase 2) purchase orders. Column mapping, preview, row-level errors, downloadable error report.
 - **Export:** invoice headers, line items, by supplier, by tax rate, by date range, approved only. Configurable templates. Each export creates an export batch recorded against the invoices.
 
-### B. Tally (MVP)
+### B. Tally (MVP — deferred, see Week 5)
 - Export approved invoices as Tally-importable XML purchase vouchers.
 - Map vendors to Tally ledgers and tax lines to Tally tax ledgers (per company mapping).
 - Export batch recorded; re-export is idempotent (same batch ID → same voucher identifiers).
@@ -605,10 +605,10 @@ Unauthorised and cross-tenant access, upload validation and malware, credential 
 - Approval rules, limits, submit/approve/reject, segregation of duties.
 - Revision workflow (pre-export case; post-export reversal in Phase 2 if time is short).
 - Excel export with templates and export batches.
-- **Tally XML export** with ledger mapping.
+- ~~Tally XML export with ledger mapping~~ — **deferred (decision 2026-12-08):** no Tally instance or Tally expertise on the team yet. Excel is the only accounting output until a pilot accountant can confirm the voucher format and test imports. The export flow stays format-neutral so Tally can be added as a second format.
 - Second eval run; prompt/extraction fixes from Week 3–4 findings.
 
-**Deliverable:** complete standalone workflow: upload → approved → Excel/Tally.
+**Deliverable:** complete standalone workflow: upload → approved → Excel (Tally later, see above).
 
 ## Week 6 — Email, Dashboard, Ampitics ERP
 - Inbound forwarding address and email ingestion.

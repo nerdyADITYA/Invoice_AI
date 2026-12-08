@@ -108,7 +108,7 @@ export default function InvoiceDetailPage({ id, canUpload, onBack }) {
                 <InvoiceHistory invoiceId={id} version={invoice.rowVersion} />
               </div>
             ) : pending ? (
-              <p className="pt-3 text-sm text-slate-500">Reading the document… this can take a few minutes.</p>
+              <ProcessingProgress invoice={invoice} />
             ) : invoice.status === 'processing_failed' && !invoice.extraction ? (
               <p className="pt-3 text-sm text-slate-500">Nothing was extracted. Retry processing, or check the file.</p>
             ) : (
@@ -117,6 +117,38 @@ export default function InvoiceDetailPage({ id, canUpload, onBack }) {
           </section>
         </div>
       )}
+    </div>
+  );
+}
+
+// Aditya: estimated progress while the document is read. The model gives no real progress, so the bar is
+// elapsed time against this company's typical duration, held at 95% until the result arrives.
+function ProcessingProgress({ invoice }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (invoice.status === 'queued') {
+    return <p className="pt-3 text-sm text-slate-500">Waiting in the queue… it starts when the invoices ahead of it are done.</p>;
+  }
+  // updatedAt is set when the status changed to processing.
+  const elapsed = Math.max(0, now - new Date(invoice.updatedAt).getTime());
+  const typical = invoice.typicalProcessingMs;
+  const percent = typical ? Math.min(95, Math.round((elapsed / typical) * 100)) : null;
+  const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  return (
+    <div className="space-y-2 pt-3 text-sm text-slate-500">
+      <p>Reading the document…</p>
+      {percent !== null && (
+        <div className="h-2 overflow-hidden rounded bg-slate-200" role="progressbar" aria-label="Estimated progress" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full bg-indigo-600 transition-all duration-1000" style={{ width: `${percent}%` }} />
+        </div>
+      )}
+      <p>
+        {mmss(elapsed)} elapsed
+        {typical ? (elapsed > typical ? ' · taking longer than usual' : ` · usually about ${mmss(typical)}`) : ' · this can take a few minutes'}
+      </p>
     </div>
   );
 }

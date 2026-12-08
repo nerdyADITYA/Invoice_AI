@@ -95,7 +95,34 @@ def _native_page(page, number: int) -> Page:
         current.append(char)
     if current:
         words.append(Word("".join(current), number, box))
-    return Page(number, "text", textpage.get_text_bounded(), words)
+    return Page(number, "text", layout_text(words), words)
+
+
+LAYOUT_COLUMNS = 160  # characters across the page; one PDF point is ~0.2 characters at A4 width
+
+
+def layout_text(words: list[Word]) -> str:
+    """Aditya: the page text in visual order (rows top to bottom, words placed by their x position).
+    A PDF's own text order can list every label of a box before every value ("Invoice No:", "Invoice Date:",
+    ..., "P/25-26/IV/0163", "17-03-2026"), and the model then pairs the wrong ones; rebuilding rows from
+    the word boxes keeps each label next to its value and each table row on one line."""
+    lines: list[list[Word]] = []
+    for word in sorted(words, key=lambda w: ((w.bbox[1] + w.bbox[3]) / 2, w.bbox[0])):
+        centre, height = (word.bbox[1] + word.bbox[3]) / 2, word.bbox[3] - word.bbox[1]
+        if lines:
+            last = lines[-1][0].bbox
+            if abs(centre - (last[1] + last[3]) / 2) < max(height, last[3] - last[1]) / 2:
+                lines[-1].append(word)
+                continue
+        lines.append([word])
+    out = []
+    for line in lines:
+        text = ""
+        for word in sorted(line, key=lambda w: w.bbox[0]):
+            column = round(word.bbox[0] * LAYOUT_COLUMNS)
+            text += " " * max(1 if text else 0, column - len(text)) + word.text
+        out.append(text)
+    return "\n".join(out)
 
 
 def _ocr_page(image: Image.Image, number: int) -> Page:

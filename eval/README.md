@@ -15,6 +15,9 @@ eval/data/
   scan-17.json
 ```
 
+If two files share a name with different extensions (`scan-17.png`, `scan-17.jpeg`), name the labels
+`scan-17.png.json` and `scan-17.jpeg.json` instead.
+
 ## Label format
 
 The same field names as the extraction schema (`apps/ai-service/app/schema.py`). Label only the fields you
@@ -47,6 +50,8 @@ $env:AI_SERVICE_TOKEN = (Select-String '^AI_SERVICE_TOKEN=' .env).Line.Split('='
 python eval/score.py eval/data --limit 5
 ```
 
-Drop `--limit` for the full run. Text matching ignores case and extra spaces; amounts match within 0.01.
+Drop `--limit` for the full run. Each result is cached in `eval/results/cache/` by file hash: add `--reuse`
+to rescore after editing labels without calling the model again (drop it after changing the prompt or
+model). `--all` also extracts files that have no label yet and reports how many fields were filled. Text matching ignores case and extra spaces; amounts match within 0.01.
 "By evidence" shows accuracy for values from the e-invoice QR, values found on the page, and values the
 model returned but that could not be found on the page — the basis for confidence calibration.

@@ -1,6 +1,8 @@
 // Aditya: one processing attempt for an invoice: queued → processing → needs_review, or back to queued
 // (BullMQ retries) / processing_failed after the last attempt. Week 3: each successful run is stored as an
 // immutable extraction version with check-based confidence, and the invoice gets its headline values.
+import http from 'node:http';
+import https from 'node:https';
 import { scoped } from '../database/scoped.js';
 import { scoreExtraction } from '../modules/invoices/confidence.js';
 import { fromExtraction, HEADER_FIELDS, ITEM_FIELDS } from '../modules/invoices/fields.js';
@@ -73,19 +75,40 @@ export async function processInvoice({ invoiceId, attempt, maxAttempts }, { db, 
 }
 
 // Calls the internal AI service with the document bytes. 422 means the document itself can't be read.
+// Aditya: uses node:http instead of fetch because fetch drops a request after 5 minutes without response
+// headers, well before aiServiceTimeoutMs; on a busy CPU-only model an invoice can wait longer than that.
 export const aiServiceClient = ({ url, token, timeoutMs }) =>
   async function extract(buffer, mimeType) {
-    const res = await fetch(`${url}/internal/v1/extract-invoice`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': mimeType },
-      body: buffer,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      const detail = await res.json().then((b) => b.detail, () => null);
-      const err = new Error(detail && res.status === 422 ? `Could not read the document: ${detail}` : `AI service returned ${res.status}`);
-      if (res.status === 422) err.name = 'UnrecoverableError'; // BullMQ skips remaining attempts for this name
+    const { status, body } = await postBuffer(`${url}/internal/v1/extract-invoice`, buffer, { Authorization: `Bearer ${token}`, 'Content-Type': mimeType }, timeoutMs);
+    const json = () => {
+      try {
+        return JSON.parse(body);
+      } catch {
+        return null;
+      }
+    };
+    if (status < 200 || status >= 300) {
+      const detail = json()?.detail;
+      const err = new Error(detail && status === 422 ? `Could not read the document: ${detail}` : `AI service returned ${status}`);
+      if (status === 422) err.name = 'UnrecoverableError'; // BullMQ skips remaining attempts for this name
       throw err;
     }
-    return res.json();
+    const result = json();
+    if (!result) throw new Error('AI service returned invalid JSON');
+    return result;
   };
+
+function postBuffer(target, buffer, headers, timeoutMs) {
+  const { request } = target.startsWith('https:') ? https : http;
+  const signal = AbortSignal.timeout(timeoutMs);
+  return new Promise((resolve, reject) => {
+    const req = request(target, { method: 'POST', headers: { ...headers, 'Content-Length': buffer.length }, signal }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    req.on('error', (err) => reject(signal.aborted ? new Error(`AI service did not answer within ${Math.round(timeoutMs / 1000)} s`) : err));
+    req.end(buffer);
+  });
+}

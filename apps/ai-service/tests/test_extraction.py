@@ -9,7 +9,7 @@ from unittest import mock
 import pypdfium2 as pdfium
 
 from app import extraction
-from app.document import parse_einvoice_qr, read_document
+from app.document import Word, layout_text, parse_einvoice_qr, read_document
 from app.schema import InvoiceExtraction, LineItem, from_llm, llm_schema
 
 
@@ -103,6 +103,44 @@ class ExtractTests(unittest.TestCase):
         self.assertIsNotNone(result["lineItems"][0]["unit"]["bbox"])  # "No:" is a whole word on the page
         self.assertIsNone(result["lineItems"][1]["unit"]["bbox"])  # "AX" only occurs inside "TAX"
         self.assertEqual(result["engine"]["promptVersion"], extraction.PROMPT_VERSION)
+
+
+
+class LayoutTextTest(unittest.TestCase):
+    # Aditya: labels listed before values in the PDF's own order must come out on the same row as their value.
+    def test_rows_follow_the_page_not_the_pdf_order(self):
+        def w(text, x, y):
+            return Word(text, 1, (x, y, x + 0.1, y + 0.01))
+
+        words = [w("Invoice No:", 0.6, 0.10), w("Invoice Date:", 0.6, 0.12), w("P/25-26/IV/0163", 0.75, 0.101), w("17-03-2026", 0.75, 0.121), w("From", 0.05, 0.10)]
+        lines = layout_text(words).split("\n")
+        self.assertEqual([line.split() for line in lines], [["From", "Invoice", "No:", "P/25-26/IV/0163"], ["Invoice", "Date:", "17-03-2026"]])
+        self.assertLess(lines[0].index("From"), lines[0].index("Invoice No:"))
+
+
+class RepairLineTest(unittest.TestCase):
+    # Aditya: an invented rate is replaced by the printed row's numbers that multiply out; consistent lines stay.
+    def row(self, *texts):
+        return [Word(t, 1, (0.05 + i * 0.08, 0.30, 0.1 + i * 0.08, 0.31)) for i, t in enumerate(texts)]
+
+    def test_invented_rate_is_taken_from_the_row(self):
+        words = self.row("1", "85437099", "9.00", "7,950.00", "71,550.00", "71,550.00", "18.00", "12,879.00", "12,879.00")
+        item = {"hsn_sac": "85437099", "quantity": 9, "rate": 9000, "taxable_value": 79500, "discount": None}
+        extraction.repair_line(item, words)
+        self.assertEqual((item["quantity"], item["rate"], item["taxable_value"]), (9, 7950, 71550))
+
+    def test_serial_number_times_qty_is_not_mistaken_for_the_row(self):
+        words = self.row("2", "8301", "9.00", "4,360.00", "39,240.00", "18.00")
+        # 9 × 484.44 = 4,360 adds up, but neither number is the printed rate/amount.
+        item = {"hsn_sac": "8301", "quantity": 9, "rate": 484.44, "taxable_value": 4360, "discount": None}
+        extraction.repair_line(item, words)
+        self.assertEqual((item["rate"], item["taxable_value"]), (4360, 39240))
+
+    def test_printed_values_are_left_alone(self):
+        # Rate and amount both on the row: kept, even though another triple (2 × 10 = 20) exists.
+        item = {"hsn_sac": "8301", "quantity": 3, "rate": 5, "taxable_value": 15, "discount": None}
+        extraction.repair_line(item, self.row("8301", "3.00", "5.00", "15.00", "2", "10", "20"))
+        self.assertEqual((item["rate"], item["taxable_value"]), (5, 15))
 
 
 if __name__ == "__main__":

@@ -87,7 +87,8 @@ export default function App() {
           </button>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl p-6">
+      {/* Aditya: full browser width so the document and review panel get the whole screen. */}
+      <main className="w-full p-6">
         {current === 'dashboard' && <DashboardPage me={me} company={company} />}
         {current === 'invoices' &&
           (openInvoiceId ? (

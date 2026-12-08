@@ -191,3 +191,18 @@ test('export stamps approved invoices into a batch; the file has headers and lin
   assert.equal(res.status, 409);
   assert.match(res.body.error, /already exported/);
 });
+
+// Aditya: Week 6 dashboard summary — exported invoices are counted apart from approved ones, the month's
+// figures cover this company's uploads, and invoices waiting on someone are listed.
+test('dashboard summary', async () => {
+  const res = await server.call('GET', '/invoices/summary', as(U.viewer));
+  assert.equal(res.status, 200);
+  const { byStatus, thisMonth, topVendors, waiting } = res.body;
+  const list = (await server.call('GET', '/invoices', as(U.admin))).body;
+  assert.equal(byStatus.exported, 2);
+  assert.equal(byStatus.approved, 0);
+  assert.equal(Object.values(byStatus).reduce((a, b) => a + b, 0), list.total);
+  assert.equal(thisMonth.invoices, list.total);
+  assert.ok(waiting.some((i) => i.invoiceNumber === 'SGS/26-27/0414' && i.status === 'pending_approval'));
+  assert.ok(topVendors[0].value >= 222076);
+});

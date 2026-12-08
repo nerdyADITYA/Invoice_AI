@@ -2,6 +2,8 @@
 // field highlighting, the editable review form (or history) on the right; retry for failed processing and
 // re-extract for invoices in review.
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+// Aditya: approval trail shown under the document (demo theme).
+import ApprovalTimeline from '../../components/ApprovalTimeline.jsx';
 import InvoiceHistory from '../../components/InvoiceHistory.jsx';
 import ReviewPanel from '../../components/ReviewPanel.jsx';
 import StatusBadge from '../../components/StatusBadge.jsx';
@@ -78,7 +80,8 @@ export default function InvoiceDetailPage({ id, canUpload, canApprove, canOverri
         </button>
         {invoice && (
           <>
-            <h1 className="break-all text-lg font-semibold">{invoice.invoiceNumber ?? invoice.document.name}</h1>
+            {/* Aditya: larger display heading for the invoice, per the demo theme. */}
+            <h1 className="break-all text-2xl font-bold">{invoice.invoiceNumber ?? invoice.document.name}</h1>
             <StatusBadge status={invoice.status} />
             <span className="text-xs text-slate-500">{invoice.document.name}</span>
           </>
@@ -124,10 +127,15 @@ export default function InvoiceDetailPage({ id, canUpload, canApprove, canOverri
       {invoice?.lastError && <p className="text-sm text-red-700">Last error: {invoice.lastError}</p>}
       {invoice && (
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
-          <section className="card h-[80vh] overflow-hidden p-0" aria-label="Original document">
-            <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading viewer…</p>}>
-              <DocumentViewer blob={docBlob} mimeType={invoice.document.mimeType} name={invoice.document.name} highlight={highlight} />
-            </Suspense>
+          {/* Aditya: indigo-tinted tray behind the document so the paper stands out from the review panel. */}
+          {/* Aditya: column layout so the approval trail sits under the document viewer. */}
+          <section className="card flex h-[80vh] flex-col overflow-hidden bg-indigo-100 p-0" aria-label="Original document">
+            <div className="min-h-0 flex-1">
+              <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading viewer…</p>}>
+                <DocumentViewer blob={docBlob} mimeType={invoice.document.mimeType} name={invoice.document.name} highlight={highlight} />
+              </Suspense>
+            </div>
+            <ApprovalTimeline invoice={invoice} />
           </section>
           <section className="card h-[80vh] overflow-y-auto pt-0">
             <div role="tablist" className="sticky top-0 z-20 flex gap-4 border-b border-slate-200 bg-white pt-3 text-sm">

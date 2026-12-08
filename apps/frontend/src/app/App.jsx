@@ -41,10 +41,18 @@ export default function App() {
   const current = pages[page] ? page : Object.keys(pages)[0];
 
   return (
-    <div className="min-h-screen">
-      <header className="flex items-center gap-6 border-b border-slate-200 bg-white px-6 py-3">
-        <span className="font-semibold text-indigo-700">Invoice AI</span>
-        <nav className="flex gap-1">
+    // Aditya: the page itself never scrolls sideways (overflow-x-clip); wide content such as the line-items table scrolls inside its own panel.
+    <div className="min-h-screen overflow-x-clip">
+      {/* Aditya: indigo header band with marigold mark and pill navigation (chosen "Indigo & Marigold" demo theme). */}
+      <header className="flex flex-wrap items-center gap-6 bg-indigo-700 px-6 py-3 text-white">
+        <span className="flex items-center gap-2">
+          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+            <circle cx="14" cy="14" r="13" fill="#e9a23b" />
+            <path d="M8 9h12M8 14h12M8 19h7" stroke="#24307a" strokeWidth="2.4" strokeLinecap="round" />
+          </svg>
+          <span className="font-display text-lg font-bold">Invoice AI</span>
+        </span>
+        <nav className="flex flex-wrap gap-1">
           {Object.entries(pages).map(([key, label]) => (
             <button
               key={key}
@@ -52,7 +60,8 @@ export default function App() {
                 setPage(key);
                 setOpenInvoiceId(null);
               }}
-              className={`rounded-md px-3 py-1.5 text-sm ${current === key ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100'}`}>
+              // Aditya: active page is a white pill on the indigo band; others are light text that brightens on hover.
+              className={`rounded-full px-4 py-1.5 text-sm ${current === key ? 'bg-white font-semibold text-indigo-700' : 'text-indigo-200 hover:bg-indigo-600 hover:text-white'}`}>
               {label}
             </button>
           ))}
@@ -62,7 +71,8 @@ export default function App() {
             <label className="flex items-center gap-2">
               <span className="sr-only">Company</span>
               <select
-                className="input py-1"
+                // Aditya: dark text, since the select otherwise inherits the header band's white text and looks empty.
+                className="input py-1 text-slate-900"
                 value={company?.id ?? ''}
                 onChange={(e) => {
                   setCompanyId(e.target.value);
@@ -78,9 +88,10 @@ export default function App() {
               </select>
             </label>
           )}
-          <span className="text-slate-600">{me.user.name}</span>
+          {/* Aditya: light-on-indigo user name and sign-out to suit the dark header band. */}
+          <span className="text-indigo-200">{me.user.name}</span>
           <button
-            className="btn-secondary"
+            className="rounded-full border border-indigo-300 px-4 py-1.5 text-sm text-white hover:bg-indigo-600"
             onClick={async () => {
               await logout();
               setMe(null);
@@ -92,7 +103,18 @@ export default function App() {
       </header>
       {/* Aditya: full browser width so the document and review panel get the whole screen. */}
       <main className="w-full p-6">
-        {current === 'dashboard' && <DashboardPage me={me} company={company} />}
+        {/* Aditya: the dashboard's waiting list opens an invoice straight on the Invoices page. */}
+        {current === 'dashboard' && (
+          <DashboardPage
+            key={company?.id}
+            me={me}
+            company={company}
+            onOpenInvoice={(id) => {
+              setPage('invoices');
+              setOpenInvoiceId(id);
+            }}
+          />
+        )}
         {current === 'invoices' &&
           (openInvoiceId ? (
             <InvoiceDetailPage key={openInvoiceId} id={openInvoiceId} canUpload={canEdit} canApprove={canApprove} canOverride={isAdmin} onBack={() => setOpenInvoiceId(null)} />

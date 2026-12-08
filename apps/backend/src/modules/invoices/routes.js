@@ -148,6 +148,45 @@ invoiceRoutes.get('/', async (req, res) => {
   res.json({ invoices: rows.map(toApi), total: Number(total), page, pageSize: PAGE_SIZE });
 });
 
+// Aditya: Week 6 dashboard figures for the active company — invoices per status (exported counted apart from
+// approved), this month's uploads and their value, the typical reading time, top vendors by value, and the
+// invoices waiting on someone. Registered before /:id so "summary" is not read as an invoice id.
+invoiceRoutes.get('/summary', async (req, res) => {
+  const t = scoped(db, req.ctx.tenantId);
+  const mine = () => t.from('invoices').where('company_id', req.ctx.companyId);
+  const byStatus = Object.fromEntries(STATUSES.map((s) => [s, 0]));
+  for (const r of await mine().select('status', db.raw('export_batch_id is not null as exported')).count({ n: '*' }).groupBy('status', 'exported')) {
+    if (r.exported) byStatus.exported = (byStatus.exported ?? 0) + Number(r.n);
+    else if (r.status in byStatus) byStatus[r.status] += Number(r.n);
+  }
+  byStatus.exported ??= 0;
+  // The month starts at midnight India time (UTC+5:30).
+  const IST = 330 * 60 * 1000;
+  const now = new Date(Date.now() + IST);
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - IST);
+  const [month] = await mine().where('created_at', '>=', monthStart).count({ n: '*' }).sum({ value: 'grand_total' });
+  const topVendors = await t
+    .from('invoices as i')
+    .leftJoin('vendors as v', 'v.id', 'i.vendor_id')
+    .where('i.company_id', req.ctx.companyId)
+    .whereNotNull('i.grand_total')
+    .whereRaw('coalesce(v.name, i.supplier_name) is not null')
+    .select(db.raw('coalesce(v.name, i.supplier_name) as name'))
+    .count({ invoices: '*' })
+    .sum({ value: 'i.grand_total' })
+    .groupByRaw('coalesce(v.name, i.supplier_name)')
+    .orderBy('value', 'desc')
+    .limit(5);
+  const waiting = await invoiceQuery(db, req.ctx).whereIn('i.status', ['needs_review', 'pending_approval']).orderBy('i.updated_at', 'desc').limit(6);
+  res.json({
+    byStatus,
+    thisMonth: { invoices: Number(month.n), value: Number(month.value ?? 0) },
+    typicalProcessingMs: await typicalProcessingMs(req),
+    topVendors: topVendors.map((v) => ({ name: v.name, invoices: Number(v.invoices), value: Number(v.value) })),
+    waiting: waiting.map(toApi),
+  });
+});
+
 const findInvoice = async (req) => {
   const row = await invoiceQuery(db, req.ctx).where('i.id', req.params.id).first();
   if (!row) throw new HttpError(404, 'Invoice not found');

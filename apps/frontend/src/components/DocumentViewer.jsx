@@ -17,6 +17,8 @@ export default function DocumentViewer({ blob, mimeType, name, highlight }) {
   const [size, setSize] = useState(null); // CSS size of the rendered page
   const canvasRef = useRef(null);
   const boxRef = useRef(null);
+  // Aditya: the document's scrolling pane, so highlights scroll it alone (see the effect below).
+  const scrollRef = useRef(null);
   const isPdf = mimeType === 'application/pdf';
 
   useEffect(() => {
@@ -50,7 +52,17 @@ export default function DocumentViewer({ blob, mimeType, name, highlight }) {
     if (highlight?.page) setPage(highlight.page);
   }, [highlight]);
   useEffect(() => {
-    boxRef.current?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    // Aditya: scroll only the viewer's own pane to the box. scrollIntoView also scrolled every outer container,
+    // including the page itself, which pushed the whole app sideways and left an empty strip on the right.
+    const box = boxRef.current?.getBoundingClientRect();
+    const pane = scrollRef.current;
+    if (!box || !pane) return;
+    const view = pane.getBoundingClientRect();
+    pane.scrollTo({
+      top: pane.scrollTop + box.top - view.top - (view.height - box.height) / 2,
+      left: box.left < view.left || box.right > view.right ? pane.scrollLeft + box.left - view.left - 16 : pane.scrollLeft,
+      behavior: 'smooth',
+    });
   }, [highlight, page, zoom, pdf]);
 
   useEffect(() => {
@@ -95,19 +107,21 @@ export default function DocumentViewer({ blob, mimeType, name, highlight }) {
           +
         </button>
       </div>
-      <div className="flex-1 overflow-auto bg-slate-100 p-2">
+      {/* Aditya: indigo tray behind the page (demo theme) instead of plain grey. */}
+      <div ref={scrollRef} className="flex-1 overflow-auto bg-indigo-100 p-4">
         {error && <p className="p-4 text-sm text-red-700">{error}</p>}
         {!blob && <p className="p-4 text-sm text-slate-500">Loading document…</p>}
-        <div className="relative mx-auto w-fit shadow" style={isPdf ? undefined : { width: `${zoom * 100}%` }}>
+        <div className="relative mx-auto w-fit shadow-lg shadow-indigo-900/15" style={isPdf ? undefined : { width: `${zoom * 100}%` }}>
           {isPdf ? (
             <canvas ref={canvasRef} className="block" style={size ? { width: size.width, height: size.height } : { width: 0, height: 0 }} role="img" aria-label={`${name}, page ${page}`} />
           ) : (
             imageUrl && <img src={imageUrl} alt={`Original document: ${name}`} className="block w-full" />
           )}
+          {/* Aditya: marigold highlight so the located value stands out against the indigo theme. */}
           {box && (
             <div
               ref={boxRef}
-              className="pointer-events-none absolute rounded-sm border-2 border-indigo-600 bg-indigo-500/20"
+              className="pointer-events-none absolute rounded-sm border-2 border-marigold-400 bg-marigold-400/30"
               style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${(box[2] - box[0]) * 100}%`, height: `${(box[3] - box[1]) * 100}%`, margin: '-3px', padding: '3px', boxSizing: 'content-box' }}
             />
           )}

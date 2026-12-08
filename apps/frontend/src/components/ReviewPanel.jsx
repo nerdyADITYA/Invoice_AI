@@ -39,6 +39,38 @@ function parseNumber(text, where) {
   return n;
 }
 
+// Aditya: demo-theme summary at the top of the review — a ring with the share of read fields the AI is sure
+// of (high or verified), and a count of fields and lines that still need a person to look.
+function ConfidenceSummary({ extraction, failed }) {
+  const headerLevels = Object.values(extraction.confidence.header).filter(Boolean);
+  if (headerLevels.length === 0) return null;
+  const sure = headerLevels.filter((l) => l === 'high' || l === 'verified').length;
+  const percent = Math.round((sure / headerLevels.length) * 100);
+  const unsure = (l) => l === 'medium' || l === 'low';
+  const fields = headerLevels.filter(unsure).length;
+  const lines = extraction.confidence.lineItems.filter((line) => Object.values(line ?? {}).some(unsure)).length;
+  const toCheck = [fields && `${fields} field${fields > 1 ? 's' : ''}`, lines && `${lines} line${lines > 1 ? 's' : ''}`, failed && `${failed} failed check${failed > 1 ? 's' : ''}`].filter(Boolean);
+  const circumference = 2 * Math.PI * 22;
+  return (
+    <div className="flex items-center gap-4 rounded-2xl bg-indigo-50 px-4 py-3">
+      <svg width="56" height="56" viewBox="0 0 52 52" role="img" aria-label={`${percent}% of fields read with high confidence`}>
+        <circle cx="26" cy="26" r="22" fill="none" stroke="#c9ceef" strokeWidth="6" />
+        <circle cx="26" cy="26" r="22" fill="none" stroke={percent >= 80 ? '#24307a' : '#e9a23b'} strokeWidth="6" strokeLinecap="round" strokeDasharray={`${(percent / 100) * circumference} ${circumference}`} transform="rotate(-90 26 26)" />
+        <text x="26" y="30" textAnchor="middle" fontSize="12" fontWeight="600" fill="#1b2560">
+          {percent}
+        </text>
+      </svg>
+      <div>
+        <p className="font-display text-base font-bold text-indigo-900">{`${percent}% of fields read with high confidence`}</p>
+        <p className="text-slate-600">{toCheck.length ? `${toCheck.join(', ')} need a look` : 'Nothing needs a second look'}</p>
+      </div>
+    </div>
+  );
+}
+
+// Aditya: wide values (addresses, amount in words, IRN) take a full row in the field-card grid.
+const WIDE = new Set(['supplier_address', 'buyer_address', 'amount_in_words', 'irn']);
+
 function Badge({ level }) {
   if (!level) return null;
   const [text, style] = LEVELS[level];
@@ -183,7 +215,8 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
   const focusField = (field) => {
     const el = document.getElementById(idFor(field));
     el?.focus();
-    el?.scrollIntoView({ block: 'center' });
+    // Aditya: inline 'nearest' so a field in the wide line-items table never drags the page sideways.
+    el?.scrollIntoView({ block: 'center', inline: 'nearest' });
   };
   const passed = (invoice.validation?.results ?? []).filter((r) => r.severity === 'passed');
 
@@ -209,6 +242,8 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
           {error}
         </p>
       )}
+
+      {extraction && <ConfidenceSummary extraction={extraction} failed={invoice.validation?.failed ?? 0} />}
 
       <section aria-label="Validation" className="rounded border border-slate-200 p-2">
         <h2 className="font-medium">
@@ -276,22 +311,25 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
 
       {GROUPS.map(([title, keys]) => (
         <section key={title} aria-label={title}>
-          <h2 className="mb-1 font-medium">{title}</h2>
-          <div className="grid grid-cols-[8rem_1fr] items-start gap-x-2 gap-y-1.5">
-            {keys.map((key) => (
-              <div key={key} className="contents">
-                <label htmlFor={`f-${key}`} className="pt-1.5 text-slate-600">
-                  {label(key)}
-                </label>
-                <div>
-                  <div className="flex items-center gap-1">
-                    {fieldInput(key)}
-                    <Badge level={level(key, extraction?.header[key], draft.values[key], extraction?.confidence.header[key])} />
+          <h2 className="mb-2 font-medium">{title}</h2>
+          {/* Aditya: each field is a small card (label + confidence on top, value below); unsure or failing ones get a marigold ring so they stand out. */}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">
+            {keys.map((key) => {
+              const badge = level(key, extraction?.header[key], draft.values[key], extraction?.confidence.header[key]);
+              const flagged = badge === 'medium' || badge === 'low' || issuesFor(key).length > 0;
+              return (
+                <div key={key} className={`rounded-xl bg-white p-3 ring-1 ${flagged ? 'ring-2 ring-marigold-400' : 'ring-slate-200'} ${WIDE.has(key) ? 'col-span-full' : ''}`}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor={`f-${key}`} className="text-xs text-slate-600">
+                      {label(key)}
+                    </label>
+                    <Badge level={badge} />
                   </div>
+                  {fieldInput(key)}
                   {messages(issuesFor(key))}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}
@@ -305,31 +343,38 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
             </button>
           )}
         </div>
-        <div className="overflow-x-auto">
-          <table className="text-xs">
-            <thead className="text-slate-500">
-              <tr>
-                {LINE_FIELDS.map((k) => (
-                  <th key={k} scope="col" className="px-0.5 text-left font-normal">
-                    {label(k)}
-                  </th>
-                ))}
-                {editable && <th scope="col" className="sr-only">Remove</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {draft.lineItems.map((it, i) => (
-                <tr key={it.id ?? `new-${i}`} className="align-top">
+        {/* Aditya: each line is a card of labelled fields (was a 13-column table that needed sideways scrolling).
+            Unsure, edited or failing values get a marigold or red outline and a dot, so corrections stand out. */}
+        <ol className="space-y-3">
+          {draft.lineItems.map((it, i) => {
+            const lineMessages = issuesFor(`line ${i + 1}`);
+            return (
+              <li key={it.id ?? `new-${i}`} className="rounded-xl bg-white p-3 ring-1 ring-slate-200">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="font-display font-bold text-indigo-900">Line {i + 1}</span>
+                  {editable && (
+                    <button className="ml-auto rounded-full px-2 text-red-700 hover:bg-red-50" aria-label={`Remove line ${i + 1}`} onClick={() => change((d) => (d.lineItems.splice(i, 1), d))}>
+                      ×
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
                   {LINE_FIELDS.map((k) => {
                     const extracted = extraction?.lineItems[i]?.[k];
-                    const lineIssues = issuesFor(`line ${i + 1} · ${k}`).concat(k === 'description' ? issuesFor(`line ${i + 1}`) : []);
+                    const lineIssues = issuesFor(`line ${i + 1} · ${k}`);
                     const badge = level(k, extracted, it[k] ?? '', extraction?.confidence.lineItems[i]?.[k]);
+                    const failed = lineIssues.some((r) => r.severity === 'failed');
+                    const flagged = failed || lineIssues.length > 0 || badge === 'low' || badge === 'medium' || badge === 'edited';
                     return (
-                      <td key={k} className="px-0.5 py-0.5">
+                      <label key={k} className={`block min-w-0 ${k === 'description' ? 'col-span-full' : ''}`}>
+                        <span className="mb-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                          {label(k)}
+                          {flagged && <span className={`size-1.5 rounded-full ${failed ? 'bg-red-600' : badge === 'edited' ? 'bg-indigo-600' : 'bg-marigold-400'}`} aria-hidden="true" />}
+                        </span>
                         <input
                           id={`l-${i}-${k}`}
                           aria-label={`Line ${i + 1} ${label(k)}`}
-                          className={`input px-1 py-0.5 text-xs ${k === 'description' ? 'w-40' : NUMBERS.has(k) ? 'w-20 text-right tabular-nums' : 'w-16'} ${lineIssues.some((r) => r.severity === 'failed') ? 'border-red-500' : badge === 'low' ? 'border-amber-500' : ''}`}
+                          className={`input px-2 py-1 text-sm ${NUMBERS.has(k) ? 'text-right tabular-nums' : ''} ${failed ? 'border-red-500 ring-1 ring-red-300' : flagged ? 'border-marigold-400 ring-1 ring-marigold-400' : ''}`}
                           disabled={!editable}
                           value={it[k] ?? ''}
                           inputMode={NUMBERS.has(k) ? 'decimal' : undefined}
@@ -337,21 +382,15 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
                           onFocus={() => onHighlight(extracted)}
                           onChange={(e) => setLine(i, k, e.target.value)}
                         />
-                      </td>
+                      </label>
                     );
                   })}
-                  {editable && (
-                    <td>
-                      <button className="px-1 text-red-700" aria-label={`Remove line ${i + 1}`} onClick={() => change((d) => (d.lineItems.splice(i, 1), d))}>
-                        ×
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                </div>
+                {messages(lineMessages.concat(LINE_FIELDS.flatMap((k) => issuesFor(`line ${i + 1} · ${k}`))))}
+              </li>
+            );
+          })}
+        </ol>
         {draft.values.grand_total !== '' && !Number.isNaN(Number(draft.values.grand_total.replace?.(/,/g, ''))) && (
           <p className="mt-2 text-right font-medium">Grand total {formatInr(Number(draft.values.grand_total.replace(/,/g, '')))}</p>
         )}

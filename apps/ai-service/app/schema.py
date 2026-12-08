@@ -58,6 +58,11 @@ class InvoiceExtraction(BaseModel):
     line_items: list[LineItem] = []
 
 
+# Aditya: line fields the model is not asked for. Writing the answer is ~90% of extraction time on CPU, and these
+# amounts are read from the item's printed row instead (extraction.repair_line), which is also more reliable.
+LLM_SKIPPED_LINE_FIELDS = ("cgst", "sgst", "igst", "cess", "total")
+
+
 def llm_schema() -> dict:
     """Aditya: the schema sent to the LLM has every field required and non-nullable. With nullable
     fields the local 7B model skipped names, GSTINs and totals that were plainly on the page; forcing a
@@ -69,6 +74,8 @@ def llm_schema() -> dict:
                 props[name] = next(p for p in prop["anyOf"] if p.get("type") != "null")
             props[name].pop("default", None)
     schema["required"] = list(schema["properties"])
+    for name in LLM_SKIPPED_LINE_FIELDS:
+        del schema["$defs"]["LineItem"]["properties"][name]
     schema["$defs"]["LineItem"]["required"] = list(schema["$defs"]["LineItem"]["properties"])
     return schema
 

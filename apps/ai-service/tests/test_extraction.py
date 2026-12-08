@@ -143,5 +143,46 @@ class RepairLineTest(unittest.TestCase):
         self.assertEqual((item["rate"], item["taxable_value"]), (5, 15))
 
 
+
+class NameAndTaxRepairTest(unittest.TestCase):
+    # Aditya: wrapped names get their suffix back, wide-font titles keep their words together, and a tax amount
+    # copied from the rate column is replaced by the printed amount.
+    @staticmethod
+    def words(*specs):
+        # (text, left, top): each character is 0.01 wide, each line 0.012 high
+        return [Word(t, 1, (x, y, x + 0.01 * len(t), y + 0.012)) for t, x, y in specs]
+
+    def test_wrapped_suffix_is_added(self):
+        words = self.words(("CLEAN", 0.30, 0.20), ("SOLAR", 0.37, 0.20), ("POWER", 0.44, 0.20), ("(TUMKUR)", 0.51, 0.20),
+                           ("PRIVATE", 0.30, 0.214), ("LIMITED", 0.38, 0.214), ("VILLAGE,HANURU", 0.60, 0.214))
+        self.assertEqual(extraction.complete_name("CLEAN SOLAR POWER (TUMKUR)", words), "CLEAN SOLAR POWER (TUMKUR) PRIVATE LIMITED")
+        wrapped_earlier = self.words(("CLEAN", 0.30, 0.20), ("SOLAR", 0.37, 0.20), ("POWER", 0.44, 0.20), ("(GULBARGA)", 0.30, 0.214), ("PRIVATE", 0.41, 0.214), ("LIMITED", 0.49, 0.214))
+        self.assertEqual(extraction.complete_name("CLEAN SOLAR POWER", wrapped_earlier), "CLEAN SOLAR POWER (GULBARGA) PRIVATE LIMITED")
+
+    def test_other_text_below_is_not_added(self):
+        words = self.words(("Kadia", 0.30, 0.20), ("Engineering", 0.36, 0.20), ("Plot", 0.30, 0.214), ("14,", 0.35, 0.214))
+        self.assertEqual(extraction.complete_name("Kadia Engineering", words), "Kadia Engineering")
+        self.assertEqual(extraction.complete_name("Acme Pvt Ltd", words), "Acme Pvt Ltd")
+
+    def test_large_font_title_stays_one_phrase(self):
+        # 0.03 per character (big title font) with normal word gaps: far wider than a layout column.
+        words = [Word("PayGURU", 1, (0.20, 0.05, 0.41, 0.08)), Word("Technosoft", 1, (0.44, 0.05, 0.74, 0.08))]
+        self.assertIn("PayGURU Technosoft", layout_text(words))
+
+    def test_igst_copied_from_rate_column_is_fixed(self):
+        words = self.words(("85437099", 0.30, 0.30), ("9.00", 0.40, 0.30), ("795.00", 0.45, 0.30), ("7,155.00", 0.52, 0.30), ("18.00", 0.62, 0.30), ("1,287.90", 0.70, 0.30))
+        item = {"hsn_sac": "85437099", "quantity": 9, "rate": 795, "taxable_value": 7155, "gst_rate": 18, "igst": 18, "cgst": None, "sgst": None, "discount": None}
+        extraction.repair_line(item, words)
+        self.assertEqual(item["igst"], 1287.9)
+
+    def test_line_taxes_come_from_the_row(self):
+        # Aditya: the model no longer writes line taxes; an intra-state row gives CGST/SGST and the line total.
+        self.assertNotIn("igst", llm_schema()["$defs"]["LineItem"]["properties"])
+        words = self.words(("7208", 0.30, 0.30), ("2.00", 0.36, 0.30), ("500.00", 0.42, 0.30), ("1,000.00", 0.50, 0.30), ("9%", 0.60, 0.30), ("90.00", 0.64, 0.30), ("9%", 0.70, 0.30), ("90.00", 0.74, 0.30), ("1,180.00", 0.82, 0.30))
+        item = {"hsn_sac": "7208", "quantity": 2, "rate": 500, "taxable_value": 1000, "gst_rate": 18, "discount": None}
+        extraction.repair_line(item, words)
+        self.assertEqual((item["cgst"], item["sgst"], item.get("igst"), item["total"]), (90, 90, None, 1180))
+
+
 if __name__ == "__main__":
     unittest.main()

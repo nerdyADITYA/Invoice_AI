@@ -14,7 +14,7 @@ from .schema import InvoiceExtraction, from_llm, llm_schema
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434").rstrip("/")
 LLM_MODEL = os.environ.get("LLM_MODEL", "qwen2.5:7b")
 LLM_TIMEOUT_S = int(os.environ.get("LLM_TIMEOUT_S", "600"))
-PROMPT_VERSION = "v3"  # v2: every field required (see schema.llm_schema); v3: page text in visual layout order
+PROMPT_VERSION = "v4"  # v2: every field required (see schema.llm_schema); v3: page text in visual layout order; v4 (Aditya): keep wrapped company names whole
 # shortcut: long documents are cut to fit the model context; chunk per page if multi-page eval accuracy suffers.
 MAX_PROMPT_CHARS = 24_000
 NUM_CTX = 8192
@@ -25,6 +25,7 @@ Return JSON that matches the given schema. Rules:
 - Copy values exactly as printed; never guess. Use "" (text) or 0 (numbers) when the document does not show it.
 - Dates as YYYY-MM-DD. Amounts and quantities as plain numbers (no currency symbols or thousands separators).
 - GSTIN is 15 characters, e.g. 27AAPFU0939F1ZV. The supplier issues the invoice; the buyer is billed.
+- Company names: copy every word, including suffixes such as Private Limited; a name may continue on the next line.
 - gst_rate is the percentage (18 for 18%). Use one line_items entry per item row; skip subtotal and tax rows.
 - document_type: "credit_note" or "debit_note" only when the document says so, otherwise "invoice"."""
 
@@ -49,7 +50,10 @@ def call_llm(text: str) -> tuple[InvoiceExtraction, dict]:
             reply = json.load(res)
     except OSError as err:
         raise LlmUnavailable(f"LLM call failed: {err}") from err
-    usage = {"inputTokens": reply.get("prompt_eval_count", 0), "outputTokens": reply.get("eval_count", 0), "llmMs": round(reply.get("total_duration", 0) / 1e6)}
+    ms = lambda key: round(reply.get(key, 0) / 1e6)  # noqa: E731  Ollama reports nanoseconds
+    # Aditya: load / read (prompt) / write (generation) split, to see which part a speed change affects.
+    usage = {"inputTokens": reply.get("prompt_eval_count", 0), "outputTokens": reply.get("eval_count", 0), "llmMs": ms("total_duration"),
+             "loadMs": ms("load_duration"), "readMs": ms("prompt_eval_duration"), "writeMs": ms("eval_duration")}
     return from_llm(reply["message"]["content"]), usage
 
 
@@ -65,6 +69,8 @@ def extract(data: bytes) -> dict:
     words = [w for p in doc.pages for w in p.words]
     for item in values["line_items"]:
         repair_line(item, words)
+    for key in ("supplier_name", "buyer_name"):
+        values[key] = complete_name(values[key], words)
     methods = {p.number: p.method for p in doc.pages}
     default_source = "text" if set(methods.values()) == {"text"} else "ocr+llm"
 
@@ -95,8 +101,6 @@ def repair_line(item: dict, words: list[Word]) -> None:
     4,360 ÷ 9 as the rate) even when the row is in its input. Unless its quantity, rate and taxable value
     are all printed on the item's row, take the three numbers on that row that multiply out (left to right),
     e.g. 9.00 × 7,950.00 = 71,550.00."""
-    if item.get("discount"):
-        return  # a discount column makes quantity × rate differ from the taxable value on purpose
     # The row is found from its HSN code; shortcut: skipped when the code repeats on the page (two rows with
     # the same HSN), anchor on the item's amount too if that proves common.
     hsn = (item.get("hsn_sac") or "").strip()
@@ -108,13 +112,64 @@ def repair_line(item: dict, words: list[Word]) -> None:
     row = sorted((w for w in words if w.page == anchor.page and abs((w.bbox[1] + w.bbox[3]) / 2 - centre) < (anchor.bbox[3] - anchor.bbox[1]) / 2), key=lambda w: w.bbox[0])
     numbers = [n for w in row if w is not anchor and (n := _number(w.text)) is not None and n > 0]
     printed = lambda v: v is not None and any(abs(n - v) < 0.005 for n in numbers)  # noqa: E731
-    if all(printed(item.get(k)) for k in ("quantity", "rate", "taxable_value")):
+    # A discount column makes quantity × rate differ from the taxable value on purpose.
+    if not item.get("discount") and not all(printed(item.get(k)) for k in ("quantity", "rate", "taxable_value")):
+        triples = [(numbers[i], numbers[j], numbers[k], j) for i in range(len(numbers)) for j in range(i + 1, len(numbers)) for k in range(j + 1, len(numbers)) if abs(numbers[i] * numbers[j] - numbers[k]) <= 1]
+        if triples:
+            # Largest amount first (rules out serial no. × qty = GST rate), then the leftmost rate.
+            q, r, t, _ = min(triples, key=lambda x: (-x[2], x[3]))
+            item.update(quantity=q, rate=r, taxable_value=t)
+    # Aditya: line tax amounts are not asked of the model (fewer tokens to write, see schema.LLM_SKIPPED_LINE_FIELDS)
+    # and it used to copy the rate column into them (IGST 18 instead of 7,155.00). They are taken from the printed
+    # row instead: CGST and SGST when the row shows half of taxable value × GST rate, otherwise IGST when it shows
+    # the whole amount; the line total when the row shows taxable value + tax. Nothing is filled from a guess.
+    rate, taxable = item.get("gst_rate"), item.get("taxable_value")
+    if not (rate and taxable):
         return
-    triples = [(numbers[i], numbers[j], numbers[k], j) for i in range(len(numbers)) for j in range(i + 1, len(numbers)) for k in range(j + 1, len(numbers)) if abs(numbers[i] * numbers[j] - numbers[k]) <= 1]
-    if triples:
-        # Largest amount first (rules out serial no. × qty = GST rate), then the leftmost rate.
-        q, r, t, _ = min(triples, key=lambda x: (-x[2], x[3]))
-        item.update(quantity=q, rate=r, taxable_value=t)
+    find = lambda want: next((n for n in numbers if abs(n - want) <= 1), None)  # noqa: E731
+    tax = taxable * rate / 100
+    if (half := find(tax / 2)) is not None:
+        item.update(cgst=half, sgst=half, igst=None)
+    elif (whole := find(tax)) is not None:
+        item.update(igst=whole, cgst=None, sgst=None)
+    taxes = sum(item.get(k) or 0 for k in ("cgst", "sgst", "igst"))
+    if taxes:
+        item["total"] = find(taxable + taxes)
+
+
+COMPANY_SUFFIX = re.compile(r"(private|pvt\.?)\s+(limited|ltd\.?)|limited|ltd\.?|llp", re.IGNORECASE)
+
+
+def complete_name(name: str | None, words: list[Word]) -> str | None:
+    """Aditya: a company name that wraps in its box ("CLEAN SOLAR POWER (TUMKUR)" / "PRIVATE LIMITED") reaches
+    the model as two lines, and it keeps only the first. If the line right below the name starts at the same
+    left edge with a short phrase ending in a company suffix, it is added back; anything else is left alone."""
+    if not name or COMPANY_SUFFIX.fullmatch(name.split()[-1]):
+        return name
+    found = locate("name", name, words)
+    if not found:
+        return name
+    # The located box can take in a label above the name ("Billed To:"), so the measures come from the words on
+    # the box's bottom line only.
+    last_line = [w for w in words if w.page == found.page and found.bbox[0] <= w.bbox[0] and w.bbox[2] <= found.bbox[2] + 1e-6 and abs(w.bbox[3] - found.bbox[3]) < 0.005]
+    if not last_line:
+        return name
+    left, bottom = min(w.bbox[0] for w in last_line), found.bbox[3]
+    height = min(w.bbox[3] - w.bbox[1] for w in last_line)
+    below = sorted((w for w in words if w.page == found.page and bottom < (w.bbox[1] + w.bbox[3]) / 2 < bottom + 1.5 * height), key=lambda w: w.bbox[0])
+    start = next((i for i, w in enumerate(below) if abs(w.bbox[0] - left) < 0.01), None)
+    if start is None:
+        return name
+    phrase, previous = [], None
+    for w in below[start:]:
+        if previous and w.bbox[0] - previous.bbox[2] > 2 * (previous.bbox[2] - previous.bbox[0]) / max(len(previous.text), 1):
+            break  # the next column of the box
+        phrase.append(w.text)
+        previous = w
+    # A short continuation that ends the name ("(GULBARGA) PRIVATE LIMITED"); an address line is never added.
+    suffix = " ".join(phrase)
+    ends_name = len(phrase) <= 4 and re.search(rf"(^|\s)({COMPANY_SUFFIX.pattern})$", suffix, re.IGNORECASE)
+    return f"{name} {suffix}" if ends_name else name
 
 
 def _norm(s: str) -> str:

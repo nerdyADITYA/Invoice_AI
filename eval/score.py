@@ -124,6 +124,12 @@ def main() -> int:
     if durations:
         p95 = sorted(durations)[max(0, round(0.95 * len(durations)) - 1)]
         print(f"\nLatency  median {statistics.median(durations):.0f}s  p95 {p95:.0f}s   tokens/invoice  median {statistics.median(tokens):.0f}")
+        # Aditya: where the model time goes (load / read the page / write the answer), from the AI service usage.
+        usage = [r["usage"] for r in report if "loadMs" in r.get("usage", {})]
+        if usage:
+            med = lambda k: statistics.median(u[k] for u in usage)  # noqa: E731
+            print(f"Model    median load {med('loadMs') / 1000:.0f}s  read {med('readMs') / 1000:.0f}s ({med('inputTokens'):.0f} tokens)"
+                  f"  write {med('writeMs') / 1000:.0f}s ({med('outputTokens'):.0f} tokens)")
     if filled:
         print(f"Filled   median {statistics.median(filled):.0f} header fields per invoice")
     print(f"Failed   {failures}/{len(files)}")

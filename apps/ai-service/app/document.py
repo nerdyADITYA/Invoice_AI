@@ -115,12 +115,27 @@ def layout_text(words: list[Word]) -> str:
                 lines[-1].append(word)
                 continue
         lines.append([word])
+    # A word whose left edge lines up with a word on a nearby line (within three lines) starts a column, e.g. the
+    # "Shipped To:" box; alignment with words far down the page is coincidence and does not count.
+    def starts_column(word: Word) -> bool:
+        height = word.bbox[3] - word.bbox[1]
+        return any(w is not word and abs(w.bbox[0] - word.bbox[0]) < 0.002 and height / 2 < abs(w.bbox[1] - word.bbox[1]) < 3 * height for w in words)
+
     out = []
     for line in lines:
-        text = ""
+        text, previous = "", None
         for word in sorted(line, key=lambda w: w.bbox[0]):
-            column = round(word.bbox[0] * LAYOUT_COLUMNS)
-            text += " " * max(1 if text else 0, column - len(text)) + word.text
+            # Aditya: words closer than two character widths belong to the same phrase and get one space. Large
+            # fonts are wider than a layout column, so column placement alone split titles into
+            # "PayGURU      Technosoft", and the model then dropped the first word of the company name. A word
+            # that starts an aligned column is never joined: a name filling its box sits only ~1 character from
+            # the next box, which merged "Billed To" and "Shipped To" names into one.
+            if previous and word.bbox[0] - previous.bbox[2] < 2 * (previous.bbox[2] - previous.bbox[0]) / max(len(previous.text), 1) and not starts_column(word):
+                text += " " + word.text
+            else:
+                column = round(word.bbox[0] * LAYOUT_COLUMNS)
+                text += " " * max(1 if text else 0, column - len(text)) + word.text
+            previous = word
         out.append(text)
     return "\n".join(out)
 

@@ -187,9 +187,30 @@ test('if the queue is down the invoice is marked failed and can be retried', asy
 });
 
 test('processing job: success → needs_review; failures retry, then processing_failed', async () => {
-  const ok = async () => ({ fields: {} });
+  // Aditya: Week 3 — the AI service now returns fields with sources and boxes; the job stores a version.
+  const field = (value) => ({ value, source: 'text', page: 1, bbox: [0.1, 0.1, 0.2, 0.12] });
+  const ok = async () => ({
+    engine: { text: ['text'], llm: 'ollama', model: 'test-model', promptVersion: 'v2' },
+    pageCount: 1,
+    pagesRead: 1,
+    qrFound: false,
+    header: { invoice_number: field('INV-9'), invoice_date: field('2026-12-05'), supplier_name: field('Acme'), grand_total: field(1180), amount_in_words: field('One Thousand One Hundred Eighty Only') },
+    lineItems: [],
+    usage: { inputTokens: 100, outputTokens: 50, llmMs: 900, durationMs: 1000 },
+  });
   await processInvoice({ invoiceId: A.invoiceId, attempt: 1, maxAttempts: 3 }, { db, storage, extract: ok });
   assert.equal((await db('invoices').where('id', A.invoiceId).first()).status, 'needs_review');
+  const detail = await server.call('GET', `/invoices/${A.invoiceId}`, as(A));
+  assert.equal(detail.body.invoiceNumber, 'INV-9');
+  assert.equal(detail.body.invoiceDate, '2026-12-05');
+  assert.equal(detail.body.grandTotal, 1180);
+  assert.equal(detail.body.extraction.version, 1);
+  assert.equal(detail.body.extraction.header.supplier_name.value, 'Acme');
+  assert.equal(detail.body.extraction.confidence.header.grand_total, 'high'); // found + words agree
+  assert.equal(detail.body.extraction.usage.inputTokens, 100);
+  assert.equal((await server.call('GET', `/invoices/${A.invoiceId}/extractions`, as(A))).body.extractions.length, 1);
+  // Extractions are company data: another tenant cannot read them.
+  assert.equal((await server.call('GET', `/invoices/${A.invoiceId}/extractions`, as(B))).status, 404);
 
   const [failing] = await db('invoices').where({ tenant_id: A.tenantId, status: 'queued' }).pluck('id');
   const boom = async () => {
@@ -201,6 +222,14 @@ test('processing job: success → needs_review; failures retry, then processing_
   const failed = await db('invoices').where('id', failing).first();
   assert.equal(failed.status, 'processing_failed');
   assert.equal(failed.last_error, 'AI service returned 500');
+
+  // An unreadable document fails at once instead of using up retries.
+  await server.call('POST', `/invoices/${failing}/retry`, as(A));
+  const unreadable = async () => {
+    throw Object.assign(new Error('Could not read the document: No text'), { name: 'UnrecoverableError' });
+  };
+  await assert.rejects(processInvoice({ invoiceId: failing, attempt: 1, maxAttempts: 3 }, { db, storage, extract: unreadable }));
+  assert.equal((await db('invoices').where('id', failing).first()).status, 'processing_failed');
 
   // A stale job for an invoice that is no longer queued does nothing.
   await processInvoice({ invoiceId: A.invoiceId, attempt: 1, maxAttempts: 3 }, { db, storage, extract: boom });

@@ -13,7 +13,8 @@ requireConfig('redisUrl', 'storageDir', 'aiServiceUrl', 'aiServiceToken');
 const deps = {
   db,
   storage: createLocalStorage(config.storageDir),
-  extract: aiServiceClient({ url: config.aiServiceUrl, token: config.aiServiceToken }),
+  // Aditya: Week 3 — timeout from config (local LLM runs are slow on CPU).
+  extract: aiServiceClient({ url: config.aiServiceUrl, token: config.aiServiceToken, timeoutMs: config.aiServiceTimeoutMs }),
 };
 
 const worker = new Worker(

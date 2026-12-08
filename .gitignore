@@ -5,6 +5,8 @@ dist/
 __pycache__/
 .venv/
 eval/data/
+# Aditya: eval run outputs quote invoice contents, so they stay local too.
+eval/results/
 storage/
 # Aditya: licence signing key, customer licences, TLS certs and backups must never be committed.
 *private*.pem

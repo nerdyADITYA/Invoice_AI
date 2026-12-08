@@ -1,2 +1,6 @@
 fastapi>=0.115,<1
 uvicorn>=0.30,<1
+# Aditya: Week 3 — PDF text/rendering, image handling and e-invoice QR decoding for extraction.
+pypdfium2>=4.30,<5
+pillow>=11,<13
+zxing-cpp>=2.2,<3

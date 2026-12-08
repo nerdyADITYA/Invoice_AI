@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import StatusBadge, { STATUS_LABELS } from '../../components/StatusBadge.jsx';
 import { api } from '../../services/api.js';
+import { formatInr } from '../../utils/format.js';
 
 const ACCEPT = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const MAX_MB = 20;
-const formatSize = (b) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
 
 export default function InvoicesPage({ canUpload, onOpen }) {
   const [data, setData] = useState({ invoices: [], total: 0 });
@@ -120,8 +120,10 @@ export default function InvoicesPage({ canUpload, onOpen }) {
             <thead className="text-slate-500">
               <tr>
                 <th className="py-2">File</th>
-                <th>Vendor</th>
-                <th>Size</th>
+                {/* Aditya: Week 3 — extracted invoice number, supplier and total; the file size column made way for them. */}
+                <th>Invoice no.</th>
+                <th>Supplier</th>
+                <th className="pr-4 text-right">Total</th>
                 <th>Uploaded</th>
                 <th>Status</th>
               </tr>
@@ -134,8 +136,9 @@ export default function InvoicesPage({ canUpload, onOpen }) {
                       {inv.document.name}
                     </button>
                   </td>
-                  <td>{inv.vendor?.name ?? '—'}</td>
-                  <td>{formatSize(inv.document.sizeBytes)}</td>
+                  <td>{inv.invoiceNumber ?? '—'}</td>
+                  <td>{inv.vendor?.name ?? inv.supplierName ?? '—'}</td>
+                  <td className="pr-4 text-right tabular-nums">{inv.grandTotal === null ? '—' : formatInr(inv.grandTotal)}</td>
                   <td>{new Date(inv.createdAt).toLocaleString()}</td>
                   <td>
                     <StatusBadge status={inv.status} />

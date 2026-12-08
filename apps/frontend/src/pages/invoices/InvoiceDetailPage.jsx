@@ -1,6 +1,7 @@
 // Aditya: invoice detail — the original document beside its status, with retry for failed processing.
-// Extracted fields and the review form are added to the right-hand panel in Weeks 3–4.
+// Week 3 adds the extracted fields to the right-hand panel; the editable review form comes in Week 4.
 import { useCallback, useEffect, useState } from 'react';
+import ExtractedFields from '../../components/ExtractedFields.jsx';
 import StatusBadge from '../../components/StatusBadge.jsx';
 import { api } from '../../services/api.js';
 
@@ -78,6 +79,12 @@ export default function InvoiceDetailPage({ id, canUpload, onBack }) {
               <button className="btn" onClick={retry}>
                 Retry processing
               </button>
+            )}
+            {/* Aditya: Week 3 — what the AI read from the document, with confidence per value. */}
+            {invoice.extraction ? (
+              <ExtractedFields extraction={invoice.extraction} />
+            ) : (
+              pending && <p className="text-slate-500">Reading the document… this can take a few minutes.</p>
             )}
           </section>
         </div>

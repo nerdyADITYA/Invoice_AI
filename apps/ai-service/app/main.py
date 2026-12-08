@@ -1,9 +1,13 @@
-# Aditya: internal AI/document service. Week 2 adds the extraction endpoint as a stub so the upload →
-# queue → worker → AI service pipeline runs end to end; real OCR/LLM extraction replaces it in Week 3.
+# Aditya: internal AI/document service. Week 3 replaces the Week 2 stub with real extraction
+# (QR, native text, Tesseract OCR, local LLM via Ollama); see extraction.py.
 import hmac
 import os
 
 from fastapi import FastAPI, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+
+from .document import UnreadableDocument
+from .extraction import LlmUnavailable, extract
 
 # Shared secret with the worker. Refuse to start without one so the endpoint is never open.
 SERVICE_TOKEN = os.environ.get("AI_SERVICE_TOKEN", "")
@@ -32,4 +36,11 @@ async def extract_invoice(request: Request) -> dict:
     body = await request.body()
     if not body or len(body) > MAX_BYTES:
         raise HTTPException(status_code=400, detail="Send the document bytes (max 25 MB) as the request body")
-    return {"provider": "stub", "fields": {}}
+    # Aditya: OCR and the LLM call block for seconds to minutes, so they run off the event loop.
+    # 422 = this document can't be read (retrying won't help); 503 = the model is down (retry later).
+    try:
+        return await run_in_threadpool(extract, body)
+    except UnreadableDocument as err:
+        raise HTTPException(status_code=422, detail=str(err)) from err
+    except LlmUnavailable as err:
+        raise HTTPException(status_code=503, detail=str(err)) from err

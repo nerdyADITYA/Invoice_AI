@@ -21,6 +21,8 @@ export const config = {
   malwareScanDisabled: process.env.MALWARE_SCAN === 'disabled',
   aiServiceUrl: process.env.AI_SERVICE_URL || null,
   aiServiceToken: process.env.AI_SERVICE_TOKEN || null,
+  // Aditya: Week 3 — a local LLM on CPU can take minutes per invoice, so the worker's wait is configurable.
+  aiServiceTimeoutMs: Number(process.env.AI_SERVICE_TIMEOUT_MS ?? 600_000),
 };
 
 export function requireConfig(...keys) {

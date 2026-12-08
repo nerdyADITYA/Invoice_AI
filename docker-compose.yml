@@ -83,6 +83,11 @@ services:
     build: apps/ai-service
     environment:
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
+      # Aditya: dev uses the Ollama already running on the host machine (local model, nothing leaves the PC).
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${AI_SERVICE_HOST_PORT:-18000}:8000"
 

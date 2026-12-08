@@ -20,7 +20,8 @@ docker build -t "${images[0]}" -f apps/backend/Dockerfile .
 docker build -t "${images[1]}" -f apps/frontend/Dockerfile .
 docker build -t "${images[2]}" apps/ai-service
 # Aditya: third-party images the on-prem stack needs, bundled so offline installs work.
-third_party=(mysql:8.4 redis:7-alpine clamav/clamav:stable)
+# Aditya: Week 3 adds the Ollama runtime (model weights are shipped separately, see on-premise.md).
+third_party=(mysql:8.4 redis:7-alpine clamav/clamav:stable ollama/ollama:0.40.21)
 for image in "${third_party[@]}"; do docker image inspect "$image" > /dev/null 2>&1 || docker pull "$image"; done
 
 out="dist/release/invoice-ai-$version"

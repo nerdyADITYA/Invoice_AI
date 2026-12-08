@@ -2,7 +2,7 @@
 
 <!-- Aditya: install, operate, upgrade and roll back guide for on-prem customers; shipped as README.md in each release package. -->
 
-Invoice AI runs as seven Docker containers on one Linux server: web (Nginx + app), backend API, background worker, AI service, MySQL, Redis (job queue) and ClamAV (scans every uploaded file for malware). Everything is in this folder; nothing needs internet access unless you pull images from a registry.
+Invoice AI runs as eight Docker containers on one Linux server: web (Nginx + app), backend API, background worker, AI service (reads invoices with OCR and a local AI model), Ollama (runs that model), MySQL, Redis (job queue) and ClamAV (scans every uploaded file for malware). Invoices are read entirely on your server; no document is sent to an outside AI provider. Everything is in this folder; nothing needs internet access unless you pull images from a registry.
 
 ClamAV updates its virus signatures from the internet. On a server with no internet access it keeps using the signatures bundled in the release, which get older over time; allow outbound access to `database.clamav.net` if you can. ClamAV also needs about 2–3 GB of memory on its own, and takes a few minutes after each start before uploads are accepted.
 
@@ -12,11 +12,13 @@ ClamAV updates its virus signatures from the internet. On a server with no inter
 |---|---|---|
 | OS | 64-bit Linux (Ubuntu 22.04/24.04, RHEL 9) | same |
 | CPU | 4 cores | 8 cores |
-| Memory | 8 GB (ClamAV alone uses 2–3 GB) | 16 GB |
+| Memory | 16 GB (ClamAV 2–3 GB, AI model about 6 GB) | 32 GB |
 | Disk | 100 GB SSD | 250 GB SSD, plus separate backup storage |
 | Software | Docker Engine 24+ with the Compose plugin | same |
 
-These are starting figures for cloud OCR/LLM providers. Running a **local AI model** needs more (likely a GPU); sizing will be published once extraction is benchmarked.
+Without a GPU, the AI model takes roughly 1–3 minutes per invoice on an 8-core CPU (measured on a development laptop). Invoices queue up and are read one after another, so a large batch takes a while. An NVIDIA GPU makes this much faster; GPU sizing will be published after the pilot benchmark.
+
+Disk: allow an extra 10 GB for the AI model.
 
 Open ports 80 and 443 (or the ports set in `.env`) to users' computers. MySQL is never exposed.
 
@@ -39,16 +41,27 @@ Open ports 80 and 443 (or the ports set in `.env`) to users' computers. MySQL is
    openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=invoice-ai.yourcompany.local" \
      -keyout certs/server.key -out certs/server.crt
    ```
-6. Start and wait for all health checks:
+6. Load the AI model into the `ollama` container (once; it is kept across upgrades in the `ollama-models` volume).
+   With internet access on the server:
+   ```bash
+   docker compose up -d ollama
+   docker compose exec ollama ollama pull qwen2.5:7b
+   ```
+   Offline: on any machine with internet run `ollama pull qwen2.5:7b`, copy its `~/.ollama/models` folder to the server as `./ollama-models`, then:
+   ```bash
+   docker compose run --rm --no-deps -v "$PWD/ollama-models:/import:ro" --entrypoint sh ollama -c 'cp -r /import/. /root/.ollama/models/'
+   ```
+   Until the model is loaded, uploads are accepted but stay "Queued" and then show "Failed" with a retry button.
+7. Start and wait for all health checks:
    ```bash
    docker compose up -d --wait
    ```
-7. Create the first administrator account (Ampitics does this during onboarding):
+8. Create the first administrator account (Ampitics does this during onboarding):
    ```bash
    docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourcompany.com -e SUPER_ADMIN_PASSWORD='<at least 10 characters>' \
      backend node apps/backend/src/scripts/create-super-admin.js "Full Name"
    ```
-8. Open `https://<server-name>` and sign in.
+9. Open `https://<server-name>` and sign in.
 
 HTTPS is required: sign-in does not survive a page reload over plain HTTP.
 

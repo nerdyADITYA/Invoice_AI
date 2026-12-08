@@ -95,11 +95,22 @@ services:
     image: ${IMAGE_REGISTRY:-ampitics}/invoice-ai-ai-service:${VERSION:?set in .env}
     environment:
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
+      # Aditya: Week 3 — extraction uses the local model in the ollama container; documents never leave the server.
+      OLLAMA_URL: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/internal/v1/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6
+
+  # Aditya: Week 3 — local LLM runtime for extraction. Internal only (no published port). Model weights
+  # live in the ollama-models volume; see docs/deployment/on-premise.md for loading them offline.
+  ollama:
+    <<: *defaults
+    image: ollama/ollama:0.40.21
+    volumes:
+      - ollama-models:/root/.ollama
 
   frontend:
     <<: *defaults
@@ -127,3 +138,4 @@ volumes:
   redis-data:
   clamav-data:
   documents:
+  ollama-models:

@@ -24,6 +24,12 @@ const toApi = (r) => ({
   lastError: r.last_error,
   vendor: r.vendor_id ? { id: r.vendor_id, name: r.vendor_name } : null,
   document: { id: r.document_id, name: r.original_name, mimeType: r.mime_type, sizeBytes: r.size_bytes },
+  // Aditya: Week 3 headline values from the latest extraction, for the list and detail header.
+  invoiceNumber: r.invoice_number,
+  invoiceDate: r.invoice_date instanceof Date ? r.invoice_date.toISOString().slice(0, 10) : r.invoice_date,
+  supplierName: r.supplier_name,
+  supplierGstin: r.supplier_gstin,
+  grandTotal: r.grand_total === null ? null : Number(r.grand_total),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -135,7 +141,28 @@ const findInvoice = async (req) => {
   return row;
 };
 
-invoiceRoutes.get('/:id', async (req, res) => res.json(toApi(await findInvoice(req))));
+// Aditya: Week 3 — extraction versions (plan API: GET /invoices/:id/extractions). Each run is immutable.
+const extractionToApi = (e) => ({
+  id: e.id,
+  version: e.version,
+  engine: { text: e.text_methods.split(','), llm: e.llm_provider, model: e.model, promptVersion: e.prompt_version },
+  usage: { inputTokens: e.input_tokens, outputTokens: e.output_tokens, costInr: Number(e.cost_inr), durationMs: e.duration_ms },
+  ...(typeof e.output === 'string' ? JSON.parse(e.output) : e.output),
+  createdAt: e.created_at,
+});
+const extractionsOf = (req, row) => scoped(db, req.ctx.tenantId).from('extractions').where({ invoice_id: row.id, company_id: req.ctx.companyId });
+
+// The detail view carries the latest extraction so the page needs one request.
+invoiceRoutes.get('/:id', async (req, res) => {
+  const row = await findInvoice(req);
+  const latest = row.extraction_id && (await extractionsOf(req, row).where('id', row.extraction_id).first());
+  res.json({ ...toApi(row), extraction: latest ? extractionToApi(latest) : null });
+});
+
+invoiceRoutes.get('/:id/extractions', async (req, res) => {
+  const row = await findInvoice(req);
+  res.json({ extractions: (await extractionsOf(req, row).orderBy('version', 'desc')).map(extractionToApi) });
+});
 
 // The original file, exactly as uploaded. nosniff + the stored (verified) type keep browsers from reinterpreting it.
 invoiceRoutes.get('/:id/document', async (req, res) => {

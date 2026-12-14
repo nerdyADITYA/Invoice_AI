@@ -5,6 +5,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState } from 'react';
+import InfoPill from './InfoPill.jsx';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -98,6 +99,9 @@ export default function DocumentViewer({ blob, mimeType, name, highlight }) {
         <button className="btn-secondary px-2 py-0.5" onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} aria-label="Next page">
           ›
         </button>
+        <InfoPill variant="popover" label="Viewer tips" className="ml-1">
+          <p>Use <b>− / +</b> to zoom. Focusing any extracted field on the right jumps to its page and outlines the matched value in marigold.</p>
+        </InfoPill>
         <span className="ml-auto" />
         <button className="btn-secondary px-2 py-0.5" onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))} aria-label="Zoom out">
           −

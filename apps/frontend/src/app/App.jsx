@@ -1,44 +1,42 @@
-// Aditya: app shell — restores the session, picks the active company, and switches between pages.
-// shortcut: page switching via state, so invoice links can't be bookmarked; add a router when notifications need deep links (Week 6).
-import { useCallback, useEffect, useState } from 'react';
-import LoginPage from '../pages/auth/LoginPage.jsx';
+// Aditya: app shell — sandbox conversion: no sign-in; the dashboard opens straight away and every invoice of
+// the visit lives in this tab's memory (useSandbox). Refresh or "Clear sandbox" wipes it all.
+// shortcut: page switching via state, so invoice links can't be bookmarked; fine while invoices only live in the tab.
+import { useEffect, useState } from 'react';
+import InfoPill, { HintsProvider, useHints } from '../components/InfoPill.jsx';
 import DashboardPage from '../pages/dashboard/DashboardPage.jsx';
 import InvoiceDetailPage from '../pages/invoices/InvoiceDetailPage.jsx';
 import InvoicesPage from '../pages/invoices/InvoicesPage.jsx';
 import ExportsPage from '../pages/exports/ExportsPage.jsx';
-import VendorsPage from '../pages/vendors/VendorsPage.jsx';
-import TenantsPage from '../pages/settings/TenantsPage.jsx';
-import UsersPage from '../pages/settings/UsersPage.jsx';
-import { api, getCompanyId, logout, refreshSession, setCompanyId } from '../services/api.js';
+import { useSandbox } from '../services/sandbox.js';
+
+const PAGES = { dashboard: 'Dashboard', invoices: 'Invoices', exports: 'Exports' };
 
 export default function App() {
-  const [me, setMe] = useState(undefined); // undefined = loading, null = signed out
+  return (
+    <HintsProvider>
+      <AppShell />
+    </HintsProvider>
+  );
+}
+
+function AppShell() {
+  const { showHints, toggleHints } = useHints();
+  const sandbox = useSandbox();
   const [page, setPage] = useState('dashboard');
   const [openInvoiceId, setOpenInvoiceId] = useState(null);
+  const go = (key, id = null) => {
+    setPage(key);
+    setOpenInvoiceId(id);
+  };
 
-  const loadMe = useCallback(async () => {
-    const data = await api('/auth/me');
-    if (!data.companies.some((c) => c.id === getCompanyId())) setCompanyId(data.companies[0]?.id ?? null);
-    setMe(data);
-  }, []);
-
+  // Aditya: nothing is saved anywhere, so leaving or refreshing the tab with invoices in it asks first.
+  const hasWork = sandbox.invoices.length > 0;
   useEffect(() => {
-    refreshSession().then((ok) => (ok ? loadMe() : setMe(null)));
-  }, [loadMe]);
-
-  if (me === undefined) return <p className="p-8 text-slate-500">Loading…</p>;
-  if (me === null) return <LoginPage onLoggedIn={loadMe} />;
-
-  const company = me.companies.find((c) => c.id === getCompanyId());
-  const isAdmin = company?.role === 'company_admin';
-  // Aditya: mirrors the backend's vendors.manage / invoices.upload permissions (the server still enforces them).
-  const canEdit = isAdmin || company?.role === 'accountant';
-  // Aditya: Week 5 — mirrors invoices.approve (admins and approvers) and invoices.export (same roles as editing).
-  const canApprove = isAdmin || company?.role === 'approver';
-  const pages = me.user.isSuperAdmin
-    ? { tenants: 'Tenants' }
-    : { dashboard: 'Dashboard', ...(company && { invoices: 'Invoices', vendors: 'Vendors' }), ...(canEdit && { exports: 'Exports' }), ...(isAdmin && { users: 'Users' }) };
-  const current = pages[page] ? page : Object.keys(pages)[0];
+    if (!hasWork) return;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasWork]);
 
   return (
     // Aditya: the page itself never scrolls sideways (overflow-x-clip); wide content such as the line-items table scrolls inside its own panel.
@@ -53,78 +51,55 @@ export default function App() {
           <span className="font-display text-lg font-bold">Invoice AI</span>
         </span>
         <nav className="flex flex-wrap gap-1">
-          {Object.entries(pages).map(([key, label]) => (
+          {Object.entries(PAGES).map(([key, label]) => (
             <button
               key={key}
-              onClick={() => {
-                setPage(key);
-                setOpenInvoiceId(null);
-              }}
+              onClick={() => go(key)}
               // Aditya: active page is a white pill on the indigo band; others are light text that brightens on hover.
-              className={`rounded-full px-4 py-1.5 text-sm ${current === key ? 'bg-white font-semibold text-indigo-700' : 'text-indigo-200 hover:bg-indigo-600 hover:text-white'}`}>
+              className={`rounded-full px-4 py-1.5 text-sm ${page === key ? 'bg-white font-semibold text-indigo-700' : 'text-indigo-200 hover:bg-indigo-600 hover:text-white'}`}>
               {label}
             </button>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3 text-sm">
-          {me.companies.length > 0 && (
-            <label className="flex items-center gap-2">
-              <span className="sr-only">Company</span>
-              <select
-                // Aditya: dark text, since the select otherwise inherits the header band's white text and looks empty.
-                className="input py-1 text-slate-900"
-                value={company?.id ?? ''}
-                onChange={(e) => {
-                  setCompanyId(e.target.value);
-                  setOpenInvoiceId(null);
-                  loadMe();
-                }}
-              >
-                {me.companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {/* Aditya: light-on-indigo user name and sign-out to suit the dark header band. */}
-          <span className="text-indigo-200">{me.user.name}</span>
+        {/* Aditya: sandbox notice, guide toggle and wipe button where the company picker and sign-out used to be. */}
+        <div className="ml-auto flex flex-wrap items-center gap-2.5 text-sm">
+          <InfoPill variant="popover" tone="marigold" align="right" alwaysShow label="Sandbox · nothing is stored">
+            <p className="font-semibold text-indigo-900">Private in-browser sandbox</p>
+            <p className="mt-1">Uploaded invoices are read in memory and never saved to disk or a database. Everything lives in this browser tab and clears when you refresh or click <b>Clear sandbox</b>.</p>
+          </InfoPill>
           <button
-            className="rounded-full border border-indigo-300 px-4 py-1.5 text-sm text-white hover:bg-indigo-600"
-            onClick={async () => {
-              await logout();
-              setMe(null);
+            type="button"
+            onClick={toggleHints}
+            aria-pressed={showHints}
+            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${showHints ? 'border-indigo-300 bg-indigo-600 text-white' : 'border-indigo-400/60 text-indigo-200 hover:bg-indigo-600 hover:text-white'}`}
+            title="Show or hide guided info pills across the app"
+          >
+            Guide: {showHints ? 'On' : 'Off'}
+          </button>
+          <button
+            className="rounded-full border border-indigo-300 px-4 py-1.5 text-sm text-white hover:bg-indigo-600 disabled:opacity-50"
+            disabled={!hasWork}
+            onClick={() => {
+              if (window.confirm('Remove every invoice and export from this sandbox?')) {
+                sandbox.clear();
+                go(page);
+              }
             }}
           >
-            Sign out
+            Clear sandbox
           </button>
         </div>
       </header>
       {/* Aditya: full browser width so the document and review panel get the whole screen. */}
       <main className="w-full p-6">
-        {/* Aditya: the dashboard's waiting list opens an invoice straight on the Invoices page. */}
-        {current === 'dashboard' && (
-          <DashboardPage
-            key={company?.id}
-            me={me}
-            company={company}
-            onOpenInvoice={(id) => {
-              setPage('invoices');
-              setOpenInvoiceId(id);
-            }}
-          />
-        )}
-        {current === 'invoices' &&
-          (openInvoiceId ? (
-            <InvoiceDetailPage key={openInvoiceId} id={openInvoiceId} canUpload={canEdit} canApprove={canApprove} canOverride={isAdmin} onBack={() => setOpenInvoiceId(null)} />
+        {page === 'dashboard' && <DashboardPage sandbox={sandbox} onOpenInvoice={(id) => go('invoices', id)} onStart={() => go('invoices')} />}
+        {page === 'invoices' &&
+          (openInvoiceId && sandbox.invoices.some((i) => i.id === openInvoiceId) ? (
+            <InvoiceDetailPage key={openInvoiceId} sandbox={sandbox} id={openInvoiceId} onBack={() => setOpenInvoiceId(null)} />
           ) : (
-            <InvoicesPage key={company.id} canUpload={canEdit} onOpen={setOpenInvoiceId} />
+            <InvoicesPage sandbox={sandbox} onOpen={setOpenInvoiceId} />
           ))}
-        {current === 'vendors' && <VendorsPage key={company.id} canManage={canEdit} />}
-        {current === 'exports' && <ExportsPage key={company.id} />}
-        {current === 'users' && <UsersPage key={company.id} currentUserId={me.user.id} company={company} onCompanyChanged={loadMe} />}
-        {current === 'tenants' && <TenantsPage />}
+        {page === 'exports' && <ExportsPage sandbox={sandbox} />}
       </main>
     </div>
   );

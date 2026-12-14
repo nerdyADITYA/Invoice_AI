@@ -1,63 +1,53 @@
-# Invoice AI
+# Invoice AI — Sandbox
 
-AI-assisted supplier invoice processing for Indian SME manufacturers. The plan is in [docs/project-plan.md](docs/project-plan.md).
+AI-assisted supplier invoice processing for Indian SME manufacturers. The full product plan is in [docs/project-plan.md](docs/project-plan.md).
 
-**Status:** Phase 1, Week 1 (foundation): auth, tenants, companies, per-company roles, audit log and tenant-isolation tests.
+**Status:** Stateless in-browser sandbox — no accounts, database, or file storage. Uploaded invoices are scanned and read in memory, validated against Indian GST rules, reviewed side-by-side with bounding-box highlighting, and exported to Excel.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `apps/backend` | Node.js + Express API (`/api/v1`) |
-| `apps/frontend` | React + Vite + Tailwind SPA |
-| `apps/ai-service` | Python FastAPI service (internal only) |
-| `database/migrations` | Knex migrations |
-| `infrastructure/` | Nginx and MySQL init config |
+| `apps/backend` | Stateless Node.js + Express API (`/api/v1/sandbox/*`, `/api/v1/health`) |
+| `apps/frontend` | React + Vite + Tailwind SPA (Indigo & Marigold theme, in-tab memory store, 12 synthetic samples) |
+| `apps/ai-service` | Python FastAPI service (deterministic fast-path for digital PDFs + Tesseract OCR + local Ollama LLM) |
+| `eval/` | Extraction accuracy & latency evaluation harness (`eval/score.py`) |
+| `infrastructure/` | Nginx reverse proxy and on-premise release scripts |
 
 ## Run everything in Docker
 
 ```powershell
-Copy-Item .env.example .env   # then fill in the passwords and JWT_SECRET
+Copy-Item .env.example .env   # then set AI_SERVICE_TOKEN (min 32 random chars)
+ollama pull qwen2.5:3b        # local model used for scanned PDFs and photos
 docker compose up -d --build
 ```
 
-The app is at http://localhost:8080. Migrations run automatically when the backend starts.
-
-Create the first Ampitics super admin (once), then sign in and onboard a customer from **Tenants**:
-
-```powershell
-docker compose exec -e SUPER_ADMIN_EMAIL=you@ampitics.com -e SUPER_ADMIN_PASSWORD=<min-10-chars> backend node apps/backend/src/scripts/create-super-admin.js "Your Name"
-```
+Open **http://localhost:8080**. Digital GST PDFs process in **< 1 second** via the deterministic fast-path; scanned PDFs and phone photos run local Tesseract OCR + Ollama.
 
 ## Local development
 
 ```powershell
-docker compose up -d mysql
+docker compose up -d clamav ai-service
 npm install
-npm run migrate
 npm run dev:backend    # http://localhost:4000
 npm run dev:frontend   # http://localhost:5173 (proxies /api to the backend)
 ```
 
-## On-premise releases
-
-<!-- Aditya: pointer to the on-prem package added in Phase 2. -->
-One-time: `npm run license:keygen -w apps/backend -- <secure-folder>` creates the licence signing key (keep the private key out of git) and the public key that ships in the images. Then:
-
-- Build a release: `infrastructure/release.sh <version>` → `dist/release/invoice-ai-<version>/`
-- Issue a customer licence: `npm run license:issue -w apps/backend -- --key <private.pem> --customer "Name" --expires YYYY-MM-DD --max-users N --max-companies N --out license.json`
-- Customer install, backup, upgrade and rollback: [docs/deployment/on-premise.md](docs/deployment/on-premise.md)
-
 ## Tests
 
 ```powershell
-npm test
+npm test               # backend unit & sandbox API tests (no database required)
+npm run build          # frontend production build
 ```
 
-Tests reset the database in `TEST_DATABASE_URL` (it drops all tables) and need the MySQL container running.
+AI service unit tests (inside Docker):
+
+```powershell
+docker compose run --rm --no-deps -v "${PWD}/apps/ai-service/tests:/app/tests" ai-service python -m unittest discover tests
+```
 
 ## Key rules
 
-- Tenant-owned data is read and written only through `scoped()` in `apps/backend/src/database/scoped.js`.
-- Company context comes from the `X-Company-Id` header and is checked against the user's access on the server.
-- Every security-relevant change writes to `audit_logs` in the same transaction.
+- Nothing uploaded is persisted to disk or a database; Nginx, the backend, and the AI service process files strictly in memory.
+- Every upload is verified by magic bytes (`PDF`, `JPG`, `PNG`) and scanned with ClamAV (unless `MALWARE_SCAN=disabled` for local dev).
+- Extraction never invents or infers unprinted fields; deterministic rules validate GSTINs, tax types, arithmetic, and duplicates.

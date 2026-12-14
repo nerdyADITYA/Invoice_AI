@@ -9,8 +9,8 @@ from unittest import mock
 import pypdfium2 as pdfium
 
 from app import extraction
-from app.document import Word, layout_text, parse_einvoice_qr, read_document
-from app.schema import InvoiceExtraction, LineItem, from_llm, llm_schema
+from app.document import Page, Word, layout_text, parse_einvoice_qr, read_document
+from app.schema import InvoiceExtraction, LineItem, from_llm, header_llm_schema, lines_llm_schema, llm_schema
 
 
 def make_pdf(lines: list[str]) -> bytes:
@@ -85,11 +85,26 @@ class SchemaTests(unittest.TestCase):
         self.assertIsNone(parsed.line_items[0].discount)
         self.assertNotIn("anyOf", json.dumps(llm_schema()))
 
+    def test_short_keys_map_back_and_rare_fields_are_optional(self):
+        # Aditya: speed plan steps 2-3 — the model writes short keys; the rest of the pipeline sees full names.
+        schema = llm_schema()
+        self.assertIn("inv_no", schema["required"])
+        self.assertNotIn("invoice_number", schema["properties"])
+        self.assertNotIn("irn", schema["required"])
+        self.assertIn("irn", schema["properties"])
+        self.assertEqual(schema["$defs"]["LineItem"]["required"], ["desc", "hsn", "qty", "unit", "rate", "taxable", "gst_pct"])
+        self.assertIn("discount", schema["$defs"]["LineItem"]["properties"])
+        raw = json.dumps({"doc_type": "invoice", "inv_no": "P/25-26/IV/0163", "taxable": 120465, "supplier": "PayGURU", "lines": [{"desc": "Lock", "hsn": "8301", "qty": 9, "rate": 4360, "taxable": 39240, "gst_pct": 18}]})
+        parsed = from_llm(raw)
+        self.assertEqual((parsed.invoice_number, parsed.taxable_amount, parsed.supplier_name, parsed.irn), ("P/25-26/IV/0163", 120465, "PayGURU", None))
+        line = parsed.line_items[0]
+        self.assertEqual((line.description, line.hsn_sac, line.quantity, line.taxable_value, line.gst_rate), ("Lock", "8301", 9, 39240, 18))
+
 
 class ExtractTests(unittest.TestCase):
     def test_values_are_located_and_sourced(self):
         llm = InvoiceExtraction(invoice_number="INV-2026-0042", invoice_date="2026-12-05", supplier_gstin="27aapfu0939f1zv ", grand_total=118000, buyer_name="Not On Page Ltd", line_items=[LineItem(description="Steel", quantity=1, unit="No"), LineItem(unit="AX")])
-        with mock.patch.object(extraction, "call_llm", return_value=(llm, {"inputTokens": 10, "outputTokens": 5, "llmMs": 1})):
+        with mock.patch.object(extraction, "EXTRACTION_SPLIT", False), mock.patch.object(extraction, "call_llm", return_value=(llm, {"inputTokens": 10, "outputTokens": 5, "llmMs": 1})):
             result = extraction.extract(make_pdf(LINES))
         header = result["header"]
         self.assertEqual(header["invoice_number"]["source"], "text")
@@ -182,6 +197,146 @@ class NameAndTaxRepairTest(unittest.TestCase):
         item = {"hsn_sac": "7208", "quantity": 2, "rate": 500, "taxable_value": 1000, "gst_rate": 18, "discount": None}
         extraction.repair_line(item, words)
         self.assertEqual((item["cgst"], item["sgst"], item.get("igst"), item["total"]), (90, 90, None, 1180))
+
+    def test_misread_hsn_does_not_take_another_items_row(self):
+        # Aditya: line 2 copied line 1's HSN; only line 1 (whose rate is on that row) is repaired from it.
+        words = self.words(("85369090", 0.30, 0.30), ("9.00", 0.40, 0.30), ("900.00", 0.45, 0.30), ("8,100.00", 0.52, 0.30), ("18.00", 0.62, 0.30), ("1,458.00", 0.70, 0.30),
+                           ("85359090", 0.30, 0.33), ("9.00", 0.40, 0.33), ("175.00", 0.45, 0.33), ("1,575.00", 0.52, 0.33), ("18.00", 0.62, 0.33), ("283.50", 0.70, 0.33))
+        first = {"hsn_sac": "85369090", "quantity": 9, "rate": 900, "taxable_value": 8100, "gst_rate": 18, "discount": None}
+        second = {"hsn_sac": "85369090", "quantity": 9, "rate": 175, "taxable_value": 1575, "gst_rate": 18, "discount": None}
+        extraction.repair_lines({"line_items": [first, second]}, words)
+        self.assertEqual((second["rate"], second["taxable_value"]), (175, 1575))
+        self.assertEqual(first["igst"], 1458)
+
+    def test_intra_state_tax_with_component_rate_is_cgst(self):
+        # Aditya: the model gave 9 (the CGST rate) as the GST rate; the header is CGST + SGST, so 5,850 is CGST.
+        words = self.words(("998313", 0.30, 0.30), ("1.00", 0.36, 0.30), ("65,000.00", 0.42, 0.30), ("65,000.00", 0.50, 0.30), ("9%", 0.60, 0.30), ("5,850.00", 0.64, 0.30))
+        item = {"hsn_sac": "998313", "quantity": 1, "rate": 65000, "taxable_value": 65000, "gst_rate": 9, "discount": None}
+        extraction.repair_lines({"line_items": [item], "cgst": 5850, "sgst": 5850, "igst": None}, words)
+        self.assertEqual((item["cgst"], item["sgst"], item["igst"]), (5850, 5850, None))
+
+    def test_row_written_twice_is_dropped(self):
+        # Aditya: line 1 repeated by the model; its HSN is printed once, so the copy goes and line 2 moves up.
+        words = self.words(("85369090", 0.30, 0.30), ("9.00", 0.40, 0.30), ("900.00", 0.45, 0.30), ("8,100.00", 0.52, 0.30),
+                           ("85359090", 0.30, 0.33), ("9.00", 0.40, 0.33), ("175.00", 0.45, 0.33), ("1,575.00", 0.52, 0.33))
+        line = lambda hsn, rate, amount: {"hsn_sac": hsn, "quantity": 9, "rate": rate, "taxable_value": amount, "gst_rate": 18, "discount": None}  # noqa: E731
+        values = {"line_items": [line("85369090", 900, 8100), line("85369090", 900, 8100), line("85359090", 175, 1575)], "igst": 1741.5, "cgst": None}
+        extraction.repair_lines(values, words)
+        self.assertEqual([i["hsn_sac"] for i in values["line_items"]], ["85369090", "85359090"])
+
+    def test_single_line_without_row_taxes_takes_header_taxes(self):
+        # Aditya: the row prints only qty × rate = amount; the header CGST/SGST belong to the one line.
+        words = self.words(("7208", 0.30, 0.30), ("10.00", 0.36, 0.30), ("6,500.00", 0.42, 0.30), ("65,000.00", 0.50, 0.30))
+        item = {"hsn_sac": "7208", "quantity": 10, "rate": 6500, "taxable_value": 65000, "gst_rate": 18, "discount": None}
+        extraction.repair_lines({"line_items": [item], "cgst": 5850, "sgst": 5850, "igst": None}, words)
+        self.assertEqual((item["cgst"], item["sgst"], item["igst"]), (5850, 5850, None))
+
+    def test_repeated_hsn_rows_are_told_apart_by_taxable_value(self):
+        # Aditya: two lines with the same HSN (998313): each row is found from its own taxable value and gets its taxes.
+        words = self.words(("998313", 0.30, 0.30), ("1", 0.40, 0.30), ("42,000.00", 0.45, 0.30), ("42,000.00", 0.52, 0.30), ("18%", 0.60, 0.30), ("3,780.00", 0.64, 0.30), ("3,780.00", 0.70, 0.30),
+                           ("998313", 0.30, 0.33), ("6", 0.40, 0.33), ("1,800.00", 0.45, 0.33), ("10,800.00", 0.52, 0.33), ("18%", 0.60, 0.33), ("972.00", 0.64, 0.33), ("972.00", 0.70, 0.33))
+        line = lambda q, r, t: {"hsn_sac": "998313", "quantity": q, "rate": r, "taxable_value": t, "gst_rate": 18, "discount": None}  # noqa: E731
+        first, second = line(1, 42000, 42000), line(6, 1800, 10800)
+        extraction.repair_lines({"line_items": [first, second], "cgst": 4752, "sgst": 4752, "igst": None}, words)
+        self.assertEqual((first["cgst"], second["cgst"], second["sgst"]), (3780, 972, 972))
+
+    def test_hsn_read_as_quantity_is_put_back(self):
+        # Aditya: the model gave the HSN code 4802 as the quantity and invented HSN 7201; the row says 50 × 238.00.
+        words = self.words(("1", 0.05, 0.30), ("4802", 0.30, 0.30), ("50", 0.37, 0.30), ("REAM", 0.40, 0.30), ("238.00", 0.48, 0.30), ("11,900.00", 0.56, 0.30), ("12%", 0.64, 0.30), ("714.00", 0.70, 0.30), ("714.00", 0.78, 0.30))
+        item = {"hsn_sac": "7201", "quantity": 4802, "rate": 238, "taxable_value": 11900, "gst_rate": 12, "discount": None}
+        extraction.repair_lines({"line_items": [item], "cgst": 714, "sgst": 714, "igst": None}, words)
+        self.assertEqual((item["hsn_sac"], item["quantity"], item["rate"], item["cgst"]), ("4802", 50, 238, 714))
+
+    def test_row_added_up_wrong_by_the_supplier_is_kept(self):
+        # Aditya: 500 × 58.00 is 29,000 but the row prints 27,500; the printed values stay for ARITH.LINE to flag.
+        words = self.words(("1", 0.05, 0.30), ("4911", 0.30, 0.30), ("500", 0.37, 0.30), ("58.00", 0.48, 0.30), ("27,500.00", 0.56, 0.30), ("18%", 0.64, 0.30), ("2,475.00", 0.70, 0.30), ("2,475.00", 0.78, 0.30))
+        item = {"hsn_sac": "4911", "quantity": 500, "rate": 58, "taxable_value": 27500, "gst_rate": 18, "discount": None}
+        extraction.repair_lines({"line_items": [item], "cgst": 2475, "sgst": 2475, "igst": None}, words)
+        self.assertEqual((item["quantity"], item["rate"], item["taxable_value"], item["cgst"]), (500, 58, 27500, 2475))
+
+
+class SplitAndOptimizationTest(unittest.TestCase):
+    def test_split_document_text_separates_header_and_batches_lines(self):
+        page_text = "\n".join([
+            "TAX INVOICE",
+            "Supplier: Bluepeak Hardware Traders   GSTIN: 07AACFB4417T1Z3",
+            "#  Description             HSN/SAC  Qty  Unit  Rate     Taxable   GST%",
+            "1  Door Hinges             8302     60   PAIR  145.00   8,700.00  18%",
+            "2  Mortise Lock Set        8301     20   SET   1180.00  23,600.00 18%",
+            "3  Cabinet Handles         8302     80   PCS   96.50    7,720.00  18%",
+            "4  PVC Pipe                3917     40   PCS   212.00   8,480.00  18%",
+            "5  Portland Cement         2523     30   BAG   395.00   11,850.00 28%",
+            "Taxable Amount   60,350.00",
+            "Grand Total      71,213.00",
+        ])
+        header_text, batches = extraction.split_document_text([Page(1, "text", page_text, [])], max_batch_rows=2)
+        self.assertIn("Supplier: Bluepeak Hardware Traders", header_text)
+        self.assertIn("Grand Total      71,213.00", header_text)
+        self.assertNotIn("Door Hinges", header_text)
+        self.assertEqual(len(batches), 3)
+        for batch in batches:
+            self.assertIn("HSN/SAC", batch)
+        self.assertIn("Door Hinges", batches[0])
+        self.assertIn("Portland Cement", batches[2])
+
+    def test_header_and_lines_schemas_omit_skipped_fields(self):
+        h = header_llm_schema({"supplier_gstin", "grand_total", "amount_in_words"})
+        self.assertNotIn("lines", h["properties"])
+        self.assertNotIn("supplier_gstin", h["properties"])
+        self.assertNotIn("grand_total", h["properties"])
+        self.assertNotIn("in_words", h["properties"])
+        l = lines_llm_schema()
+        self.assertEqual(list(l["properties"].keys()), ["lines"])
+
+    def test_call_llm_split_merges_parallel_batches(self):
+        page_text = "\n".join([
+            "TAX INVOICE",
+            "Supplier: Acme Ltd",
+            "# Description  HSN  Qty  Rate  Taxable",
+            "1 Bolt         7318 10   50    500",
+            "2 Nut          7318 20   25    500",
+            "Grand Total 1180",
+        ])
+        responses = {
+            extraction.HEADER_SYSTEM_PROMPT: (json.dumps({"doc_type": "invoice", "supplier": "Acme Ltd", "inv_no": "INV-1", "taxable": 1000, "grand_total": 1180}), {"inputTokens": 100, "outputTokens": 40, "llmMs": 500, "loadMs": 5, "readMs": 50, "writeMs": 450}),
+            extraction.LINES_SYSTEM_PROMPT: (json.dumps({"lines": [{"desc": "Bolt", "hsn": "7318", "qty": 10, "unit": "PCS", "rate": 50, "taxable": 500, "gst_pct": 18}]}), {"inputTokens": 80, "outputTokens": 30, "llmMs": 400, "loadMs": 5, "readMs": 40, "writeMs": 360}),
+        }
+        with mock.patch.object(extraction, "_ollama_chat", side_effect=lambda sys_p, txt, sch: responses[sys_p]):
+            parsed, usage = extraction.call_llm_split([Page(1, "text", page_text, [])])
+        self.assertEqual(parsed.supplier_name, "Acme Ltd")
+        self.assertEqual(parsed.grand_total, 1180)
+        self.assertEqual(len(parsed.line_items), 1)
+        self.assertEqual(parsed.line_items[0].hsn_sac, "7318")
+        self.assertEqual(usage["batches"], 2)
+        self.assertEqual(usage["outputTokens"], 70)
+
+    def test_extract_amount_in_words(self):
+        text = "Amount in words:\nRupees One Lakh Twenty-Seven Thousand Five Hundred Four Only       Grand Total 1,27,504.00"
+        self.assertEqual(extraction.extract_amount_in_words(text), "Rupees One Lakh Twenty-Seven Thousand Five Hundred Four Only")
+        self.assertIsNone(extraction.extract_amount_in_words("No words here"))
+
+    def test_deterministic_fast_path_skips_llm_on_structured_pdf(self):
+        pdf = make_pdf([
+            "TAX INVOICE",
+            "Acme Steels Pvt Ltd",
+            "GSTIN: 27AAPFU0939F1ZV",
+            "Invoice No: INV-2026-99   Invoice Date: 05/12/2026",
+            "Bill To",
+            "Lotus Grid Retail Pvt Ltd",
+            "GSTIN: 29AACCL7731M1Z0",
+            "#  Description   HSN/SAC  Qty  Unit  Rate     Taxable   GST%  IGST      Amount",
+            "1  MS Plate      7208     10   NOS   1,000.00 10,000.00 18%   1,800.00  11,800.00",
+            "Taxable Amount 10,000.00",
+            "IGST 1,800.00",
+            "Grand Total 11,800.00",
+            "For Acme Steels Pvt Ltd",
+        ])
+        with mock.patch.object(extraction, "call_llm", side_effect=AssertionError("LLM should not be called")):
+            result = extraction.extract(pdf)
+        self.assertEqual(result["engine"]["llm"], "deterministic")
+        self.assertEqual(result["header"]["invoice_number"]["value"], "INV-2026-99")
+        self.assertEqual(result["header"]["grand_total"]["value"], 11800.0)
+        self.assertEqual(result["lineItems"][0]["hsn_sac"]["value"], "7208")
 
 
 if __name__ == "__main__":

@@ -1,16 +1,11 @@
-// Aditya: backend entry point — builds the real services (licence, storage, queue, malware scanner) and starts the API.
+// Aditya: backend entry point — sandbox conversion: builds the AI service client and malware scanner and
+// starts the API. There is no database, queue or document storage to connect to.
 import { createApp } from './app.js';
 import { config, requireConfig } from './config/index.js';
 import { clamdScanner } from './modules/documents/scanner.js';
-import { createLocalStorage } from './modules/documents/storage.js';
-import { loadLicense } from './modules/license/license.js';
-import { createInvoiceQueue } from './queues/invoiceQueue.js';
+import { aiServiceClient } from './modules/sandbox/aiClient.js';
 
-// On-prem installs load and verify the signed licence at startup; an invalid one stops the process.
-const license = loadLicense(config.licenseFile);
-if (license) console.log(`Licensed to ${license.customer} until ${license.expiresAt} (${license.maxUsers} users, ${license.maxCompanies} companies)`);
-
-requireConfig('redisUrl', 'storageDir');
+requireConfig('aiServiceUrl', 'aiServiceToken');
 
 // Scanning may only be skipped by explicitly setting MALWARE_SCAN=disabled (local development).
 let scanFile = null;
@@ -19,9 +14,10 @@ else if (config.malwareScanDisabled) console.warn('WARNING: malware scanning of 
 else throw new Error('Set CLAMAV_HOST, or MALWARE_SCAN=disabled for local development only');
 
 const app = createApp({
-  license,
-  storage: createLocalStorage(config.storageDir),
-  queue: createInvoiceQueue(config.redisUrl),
+  extract: aiServiceClient({ url: config.aiServiceUrl, token: config.aiServiceToken, timeoutMs: config.aiServiceTimeoutMs }),
   scanFile,
 });
-app.listen(config.port, () => console.log(`Backend listening on port ${config.port}`));
+// Aditya: the AI can take minutes per invoice, so the server must not drop the upload request first.
+const server = app.listen(config.port, () => console.log(`Sandbox backend listening on port ${config.port}`));
+server.requestTimeout = config.aiServiceTimeoutMs + 60_000;
+server.headersTimeout = 60_000;

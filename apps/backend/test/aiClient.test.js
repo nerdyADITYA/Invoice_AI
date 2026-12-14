@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
-import { aiServiceClient } from '../src/jobs/processInvoice.js';
+// Aditya: client moved to the sandbox module with the conversion.
+import { aiServiceClient } from '../src/modules/sandbox/aiClient.js';
 
 let server, url;
 before(async () => {

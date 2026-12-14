@@ -13,3 +13,4 @@ storage/
 license.json
 infrastructure/on-premise/certs/
 infrastructure/on-premise/backups/
+.claude/

@@ -1,0 +1,86 @@
+[
+  {
+    "file": "nilgiri-mist-tea.pdf",
+    "mimeType": "application/pdf",
+    "title": "Nilgiri Mist Tea Co.",
+    "note": "Tea, inter-state (IGST) \u00b7 text PDF",
+    "number": "NMT/26-27/0142"
+  },
+  {
+    "file": "copperleaf-office-supplies.pdf",
+    "mimeType": "application/pdf",
+    "title": "Copperleaf Office Supplies",
+    "note": "Stationery, same state (CGST + SGST) \u00b7 text PDF",
+    "number": "CL-2026-0871"
+  },
+  {
+    "file": "kestrel-byte-services.pdf",
+    "mimeType": "application/pdf",
+    "title": "Kestrel Byte Systems",
+    "note": "IT services (SAC), same state \u00b7 text PDF",
+    "number": "KBS/INV/2611"
+  },
+  {
+    "file": "velvetine-paints-photo.jpg",
+    "mimeType": "image/jpeg",
+    "title": "Velvetine Paints (phone photo)",
+    "note": "Paints, IGST \u00b7 photo taken on a phone; expect a few misreads to correct",
+    "number": "VPC/2026/1934"
+  },
+  {
+    "file": "tarangini-ceramics-scan.png",
+    "mimeType": "image/png",
+    "title": "Tarangini Ceramics (tilted scan)",
+    "note": "Crockery, two GST rates \u00b7 slightly tilted scan; expect a few misreads to correct",
+    "number": "TC-0455"
+  },
+  {
+    "file": "sundarvan-agro-scanned.pdf",
+    "mimeType": "application/pdf",
+    "title": "Sundarvan Agro Foods (scanned PDF)",
+    "note": "Groceries \u00b7 scanned PDF with no text layer; expect a few misreads to correct",
+    "number": "SAF/1102/26"
+  },
+  {
+    "file": "ironbark-fasteners-wrong-total.pdf",
+    "mimeType": "application/pdf",
+    "title": "Ironbark Fasteners - wrong total",
+    "note": "Deliberate mistake: grand total does not add up",
+    "number": "IBF/26-27/3307"
+  },
+  {
+    "file": "pebblestone-logistics-bad-gstin.pdf",
+    "mimeType": "application/pdf",
+    "title": "Pebblestone Logistics - bad GSTIN",
+    "note": "Deliberate mistake: supplier GSTIN check digit is wrong",
+    "number": "PL/FRT/0921"
+  },
+  {
+    "file": "orchid-pharma-wrong-tax-type.pdf",
+    "mimeType": "application/pdf",
+    "title": "Orchid Valley Pharma - wrong tax type",
+    "note": "Deliberate mistake: CGST + SGST on an inter-state sale",
+    "number": "OVP-26-1188"
+  },
+  {
+    "file": "copperleaf-office-supplies-resent.pdf",
+    "mimeType": "application/pdf",
+    "title": "Copperleaf resent copy (duplicate)",
+    "note": "Deliberate mistake: same invoice as Copperleaf; open both to see the duplicate check",
+    "number": "CL-2026-0871"
+  },
+  {
+    "file": "saffron-kite-printers-line-error.pdf",
+    "mimeType": "application/pdf",
+    "title": "Saffron Kite Printers - line error",
+    "note": "Deliberate mistake: quantity x rate does not match line 1",
+    "number": "SKP/2026/447"
+  },
+  {
+    "file": "bluepeak-hardware.pdf",
+    "mimeType": "application/pdf",
+    "title": "Bluepeak Hardware Traders",
+    "note": "Eight lines, 18% and 28% \u00b7 text PDF",
+    "number": "BHT/2611/078"
+  }
+]

@@ -1,27 +1,12 @@
-# Aditya: CI — backend tests (incl. cross-tenant isolation) against MySQL, and a frontend build.
+# CI — stateless backend tests, frontend production build, and AI service unit tests.
 name: CI
 on:
   push:
   pull_request:
 
 jobs:
-  test:
+  node:
     runs-on: ubuntu-latest
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: invoice_ai_test
-          MYSQL_USER: invoice_ai
-          MYSQL_PASSWORD: ci-password
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
-          --health-interval=5s --health-timeout=5s --health-retries=30
-    env:
-      TEST_DATABASE_URL: mysql://invoice_ai:ci-password@127.0.0.1:3306/invoice_ai_test
-      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,3 +16,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  ai-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
+      - run: pip install -r apps/ai-service/requirements.txt
+      - working-directory: apps/ai-service
+        run: python -m unittest discover -v tests

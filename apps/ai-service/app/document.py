@@ -4,7 +4,9 @@
 import base64
 import io
 import json
+import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -17,8 +19,10 @@ MAX_PAGES = 10
 QR_PAGES = 2
 MIN_TEXT_CHARS = 40  # a page with less native text than this is treated as scanned
 OCR_DPI = 300
+QR_DPI = 150  # lower resolution is plenty for QR decoding on native-text pages (4x fewer pixels than OCR_DPI)
 MAX_PIXELS = 40_000_000  # downscale huge photos before OCR (also guards against decompression bombs)
 OCR_LANG = "eng"
+OCR_WORKERS = max(1, int(os.environ.get("OCR_WORKERS", str(min(4, os.cpu_count() or 2)))))
 
 
 @dataclass
@@ -55,6 +59,11 @@ def read_document(data: bytes) -> ReadResult:
         image.load()
     except Exception as err:
         raise UnreadableDocument(f"Cannot open image: {err}") from err
+    if OCR_WORKERS > 1:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ocr_future = pool.submit(_ocr_page, image.copy(), 1)
+            qr_future = pool.submit(_find_qr, [image])
+            return ReadResult(pages=[ocr_future.result()], page_count=1, qr=qr_future.result())
     return ReadResult(pages=[_ocr_page(image, 1)], page_count=1, qr=_find_qr([image]))
 
 
@@ -63,19 +72,41 @@ def _read_pdf(data: bytes) -> ReadResult:
         pdf = pdfium.PdfDocument(data)
     except pdfium.PdfiumError as err:
         raise UnreadableDocument(f"Cannot open PDF: {err}") from err
-    pages, qr_images = [], []
-    for index in range(min(len(pdf), MAX_PAGES)):
+    page_count = len(pdf)
+    limit = min(page_count, MAX_PAGES)
+    pages: list[Page | None] = [None] * limit
+    ocr_jobs: list[tuple[int, Image.Image]] = []
+    qr_images: list[Image.Image] = []
+    # pypdfium2 handles are not thread-safe, so native text and rendering stay on the calling thread;
+    # Tesseract OCR (external subprocess) and QR decoding fan out across worker threads below.
+    for index in range(limit):
         page = pdf[index]
         native = _native_page(page, index + 1)
         needs_ocr = len(native.text.strip()) < MIN_TEXT_CHARS
-        if needs_ocr or index < QR_PAGES:
+        if needs_ocr:
             image = page.render(scale=OCR_DPI / 72).to_pil()
+            ocr_jobs.append((index, image))
             if index < QR_PAGES:
                 qr_images.append(image)
-            if needs_ocr:
-                native = _ocr_page(image, index + 1)
-        pages.append(native)
-    return ReadResult(pages=pages, page_count=len(pdf), qr=_find_qr(qr_images))
+        else:
+            pages[index] = native
+            if index < QR_PAGES:
+                qr_images.append(page.render(scale=QR_DPI / 72).to_pil())
+
+    if OCR_WORKERS > 1 and (len(ocr_jobs) > 1 or (ocr_jobs and qr_images)):
+        workers = min(OCR_WORKERS, len(ocr_jobs) + (1 if qr_images else 0))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            qr_future = pool.submit(_find_qr, qr_images) if qr_images else None
+            ocr_futures = [(index, pool.submit(_ocr_page, img.copy(), index + 1)) for index, img in ocr_jobs]
+            for index, future in ocr_futures:
+                pages[index] = future.result()
+            qr = qr_future.result() if qr_future else None
+    else:
+        for index, img in ocr_jobs:
+            pages[index] = _ocr_page(img, index + 1)
+        qr = _find_qr(qr_images) if qr_images else None
+
+    return ReadResult(pages=[p for p in pages if p is not None], page_count=page_count, qr=qr)
 
 
 def _native_page(page, number: int) -> Page:
@@ -84,6 +115,10 @@ def _native_page(page, number: int) -> Page:
     words, current, box = [], [], None
     for i in range(textpage.count_chars()):
         char = textpage.get_text_range(i, 1)
+        if char == "\ufffe":  # PDFium soft-hyphen marker (illegal in XML 1.0 / Excel)
+            char = "-"
+        elif char and (ord(char) < 32 and char not in "\t\n\r" or char == "\uffff"):
+            continue
         if not char or char.isspace():
             if current:
                 words.append(Word("".join(current), number, box))

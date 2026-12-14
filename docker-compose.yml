@@ -1,50 +1,6 @@
-# Aditya: development stack — MySQL, Redis (job queue), ClamAV (upload scanning), backend API, worker,
-# AI service, and the frontend behind Nginx. Infrastructure ports bind to 127.0.0.1 only, for local `npm run dev`.
-x-backend-env: &backend-env
-  DATABASE_URL: mysql://invoice_ai:${MYSQL_PASSWORD}@mysql:3306/invoice_ai
-  JWT_SECRET: ${JWT_SECRET:?set in .env}
-  # MySQL is only reachable on the private Compose network; replace with TLS for production (Week 7).
-  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
-  REDIS_URL: redis://redis:6379
-  STORAGE_DIR: /data/documents
-  CLAMAV_HOST: clamav
-  AI_SERVICE_URL: http://ai-service:8000
-  AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
-
+# Aditya: development stack — sandbox conversion: no database, Redis or worker any more. ClamAV (upload
+# scanning), the stateless backend API, the AI service, and the frontend behind Nginx. Nothing uploaded is stored.
 services:
-  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set in .env}
-      MYSQL_DATABASE: invoice_ai
-      MYSQL_USER: invoice_ai
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set in .env}
-    ports:
-      # Host port defaults to 13306 so it doesn't clash with a locally installed MySQL on 3306.
-      - "127.0.0.1:${MYSQL_HOST_PORT:-13306}:3306"
-    volumes:
-      - mysql-data:/var/lib/mysql
-      - ./infrastructure/docker/mysql:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-
-  redis:
-    image: redis:7-alpine
-    # Append-only file so queued jobs survive a Redis restart.
-    command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "127.0.0.1:${REDIS_HOST_PORT:-16379}:6379"
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   clamav:
     image: clamav/clamav:stable
     ports:
@@ -56,36 +12,27 @@ services:
     build:
       context: .
       dockerfile: apps/backend/Dockerfile
-    environment: *backend-env
-    volumes:
-      - documents:/data/documents
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker:
-    build:
-      context: .
-      dockerfile: apps/backend/Dockerfile
-    command: ["node", "apps/backend/src/worker.js"]
-    environment: *backend-env
-    volumes:
-      - documents:/data/documents
-    depends_on:
-      backend:
-        condition: service_started
-      redis:
-        condition: service_healthy
+    environment:
+      CLAMAV_HOST: clamav
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
+      SANDBOX_CONCURRENCY: ${SANDBOX_CONCURRENCY:-1}
 
   ai-service:
     build: apps/ai-service
     environment:
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?set in .env}
       # Aditya: dev uses the Ollama already running on the host machine (local model, nothing leaves the PC).
+      # To run split batches in parallel on Ollama, set OLLAMA_NUM_PARALLEL=2 (or 4) in your host Ollama env.
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      LLM_KEEP_ALIVE: ${LLM_KEEP_ALIVE:-30m}
+      OCR_WORKERS: ${OCR_WORKERS:-4}
+      EXTRACTION_SPLIT: ${EXTRACTION_SPLIT:-false}
+      EXTRACTION_WORKERS: ${EXTRACTION_WORKERS:-2}
+      SPLIT_BATCH_ROWS: ${SPLIT_BATCH_ROWS:-20}
+      LLM_NUM_CTX: ${LLM_NUM_CTX:-4096}
+      LLM_NUM_THREAD: ${LLM_NUM_THREAD:-0}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -101,7 +48,4 @@ services:
       - backend
 
 volumes:
-  mysql-data:
-  redis-data:
   clamav-data:
-  documents:

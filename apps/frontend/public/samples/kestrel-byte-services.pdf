@@ -1,0 +1,124 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 5404 >>
+stream
+1 0.93 0.85 rg 20.0 810.0 555.0 18.0 re f
+0.75 0.1 0.1 rg BT /F2 8 Tf 136.9 815.0 Td (SAMPLE – NOT A REAL INVOICE – fictional companies for the Invoice AI sandbox) Tj ET
+0.14 0.19 0.48 rg 30.0 744.0 90.0 50.0 re f
+1 1 1 rg BT /F2 10 Tf 51.7 764.0 Td (KESTREL) Tj ET
+0.14 0.19 0.48 rg BT /F2 16 Tf 30.0 720.0 Td (TAX INVOICE) Tj ET
+0.14 0.19 0.48 rg BT /F2 12 Tf 300.0 786.0 Td (Kestrel Byte Systems LLP) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 300.0 773.0 Td (Office 702, Riverfront Tower, Baner) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 300.0 760.0 Td (Pune 411045) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 300.0 747.0 Td (GSTIN: 27AAJFK3307L1Z6) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 300.0 734.0 Td (State: Maharashtra \(Code 27\)) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 702.0 Td (Invoice No.) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 102.0 702.0 Td (: KBS/INV/2611) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 689.0 Td (Invoice Date) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 102.0 689.0 Td (: 18.11.2026) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 676.0 Td (Due Date) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 102.0 676.0 Td (: 18.12.2026) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 663.0 Td (Place of Supply) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 102.0 663.0 Td (: Maharashtra \(27\)) Tj ET
+0.14 0.19 0.48 RG 0.8 w 30.0 640.0 m 565.0 640.0 l S
+0.14 0.19 0.48 rg BT /F2 8.5 Tf 30.0 628.0 Td (Bill To / Ship To) Tj ET
+0 0 0 rg BT /F2 10 Tf 30.0 614.0 Td (Harbourline Hospitality LLP) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 601.0 Td (Unit 5, Seabreeze Arcade, Andheri East) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 589.0 Td (Mumbai 400069) Tj ET
+0 0 0 rg BT /F1 8.5 Tf 30.0 577.0 Td (GSTIN: 27AAHFH2208Q1Z3   State: Maharashtra \(Code 27\)) Tj ET
+0.14 0.19 0.48 rg 30.0 548.0 535.0 16.0 re f
+1 1 1 rg BT /F2 8 Tf 33.0 553.0 Td (#) Tj ET
+1 1 1 rg BT /F2 8 Tf 49.0 553.0 Td (Description) Tj ET
+1 1 1 rg BT /F2 8 Tf 173.0 553.0 Td (HSN/SAC) Tj ET
+1 1 1 rg BT /F2 8 Tf 217.8 553.0 Td (Qty) Tj ET
+1 1 1 rg BT /F2 8 Tf 239.0 553.0 Td (Unit) Tj ET
+1 1 1 rg BT /F2 8 Tf 295.3 553.0 Td (Rate) Tj ET
+1 1 1 rg BT /F2 8 Tf 340.2 553.0 Td (Taxable) Tj ET
+1 1 1 rg BT /F2 8 Tf 376.7 553.0 Td (GST%) Tj ET
+1 1 1 rg BT /F2 8 Tf 422.7 553.0 Td (CGST) Tj ET
+1 1 1 rg BT /F2 8 Tf 468.7 553.0 Td (SGST) Tj ET
+1 1 1 rg BT /F2 8 Tf 533.4 553.0 Td (Amount) Tj ET
+0 0 0 rg BT /F1 8 Tf 33.0 536.0 Td (1) Tj ET
+0 0 0 rg BT /F1 7.6 Tf 49.0 536.0 Td (Website maintenance - November) Tj ET
+0 0 0 rg BT /F1 8 Tf 173.0 536.0 Td (998313) Tj ET
+0 0 0 rg BT /F1 8 Tf 227.6 536.0 Td (1) Tj ET
+0 0 0 rg BT /F1 8 Tf 239.0 536.0 Td (MONTH) Tj ET
+0 0 0 rg BT /F1 8 Tf 278.4 536.0 Td (42,000.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 334.4 536.0 Td (42,000.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 383.8 536.0 Td (18%) Tj ET
+0 0 0 rg BT /F1 8 Tf 412.9 536.0 Td (3,780.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 458.9 536.0 Td (3,780.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 525.4 536.0 Td (49,560.00) Tj ET
+0.8 0.8 0.8 RG 0.3 w 30.0 530.0 m 565.0 530.0 l S
+0 0 0 rg BT /F1 8 Tf 33.0 519.0 Td (2) Tj ET
+0 0 0 rg BT /F1 7.6 Tf 49.0 519.0 Td (Cloud hosting \(3 servers\)) Tj ET
+0 0 0 rg BT /F1 8 Tf 173.0 519.0 Td (998315) Tj ET
+0 0 0 rg BT /F1 8 Tf 227.6 519.0 Td (3) Tj ET
+0 0 0 rg BT /F1 8 Tf 239.0 519.0 Td (MONTH) Tj ET
+0 0 0 rg BT /F1 8 Tf 282.9 519.0 Td (6,500.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 334.4 519.0 Td (19,500.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 383.8 519.0 Td (18%) Tj ET
+0 0 0 rg BT /F1 8 Tf 412.9 519.0 Td (1,755.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 458.9 519.0 Td (1,755.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 525.4 519.0 Td (23,010.00) Tj ET
+0.8 0.8 0.8 RG 0.3 w 30.0 513.0 m 565.0 513.0 l S
+0 0 0 rg BT /F1 8 Tf 33.0 502.0 Td (3) Tj ET
+0 0 0 rg BT /F1 7.6 Tf 49.0 502.0 Td (Support hours beyond plan) Tj ET
+0 0 0 rg BT /F1 8 Tf 173.0 502.0 Td (998313) Tj ET
+0 0 0 rg BT /F1 8 Tf 227.6 502.0 Td (6) Tj ET
+0 0 0 rg BT /F1 8 Tf 239.0 502.0 Td (HRS) Tj ET
+0 0 0 rg BT /F1 8 Tf 282.9 502.0 Td (1,800.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 334.4 502.0 Td (10,800.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 383.8 502.0 Td (18%) Tj ET
+0 0 0 rg BT /F1 8 Tf 419.5 502.0 Td (972.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 465.5 502.0 Td (972.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 525.4 502.0 Td (12,744.00) Tj ET
+0.8 0.8 0.8 RG 0.3 w 30.0 496.0 m 565.0 496.0 l S
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 474.0 Td (Taxable Amount) Tj ET
+0 0 0 rg BT /F1 9 Tf 525.0 474.0 Td (72,300.00) Tj ET
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 460.0 Td (CGST) Tj ET
+0 0 0 rg BT /F1 9 Tf 530.0 460.0 Td (6,507.00) Tj ET
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 446.0 Td (SGST) Tj ET
+0 0 0 rg BT /F1 9 Tf 530.0 446.0 Td (6,507.00) Tj ET
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 432.0 Td (Round Off) Tj ET
+0 0 0 rg BT /F1 9 Tf 547.5 432.0 Td (0.00) Tj ET
+0.14 0.19 0.48 RG 0.8 w 400.0 425.0 m 565.0 425.0 l S
+0.14 0.19 0.48 rg BT /F2 10.5 Tf 410.0 412.0 Td (Grand Total \(Rs.\)) Tj ET
+0.14 0.19 0.48 rg BT /F2 10.5 Tf 518.3 412.0 Td (85,314.00) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 30.0 474.0 Td (Amount in words:) Tj ET
+0 0 0 rg BT /F1 8.5 Tf 30.0 461.0 Td (Rupees Eighty-Five Thousand Three Hundred Fourteen Only) Tj ET
+0.35 0.35 0.4 rg BT /F1 7.5 Tf 30.0 436.0 Td (Terms: Payment within the due date. Goods once sold will not be taken back.) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 437.9 348.0 Td (For Kestrel Byte Systems LLP) Tj ET
+0.35 0.35 0.4 rg BT /F1 8 Tf 480.9 318.0 Td (Authorised Signatory) Tj ET
+0.35 0.35 0.4 rg BT /F1 7 Tf 120.4 27.0 Td (Synthetic sample made for the Invoice AI sandbox. Names, GSTINs, addresses and amounts are fictional.) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+5906
+%%EOF

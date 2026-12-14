@@ -60,12 +60,18 @@ const LINE_COLUMNS = [
   ['Invoice ID', (l, i) => i.id, 38],
 ];
 
+// Strip characters forbidden in XML 1.0 (e.g. U+FFFE soft-hyphen markers from PDFium) so xl/sharedStrings.xml
+// is always valid XML and Excel never discards the string table on open.
+// eslint-disable-next-line no-control-regex
+const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+const cleanCell = (v) => (typeof v === 'string' ? v.replace(INVALID_XML_CHARS, '') : v ?? null);
+
 function addSheet(workbook, name, columns, rows) {
   const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.columns = columns.map(([header, , width, numFmt]) => ({ header, width, style: numFmt ? { numFmt } : {} }));
   sheet.getRow(1).font = { bold: true };
   // Values are written as plain cells (never formulas), so extracted text cannot run as an Excel formula.
-  for (const args of rows) sheet.addRow(columns.map(([, value]) => value(...args) ?? null));
+  for (const args of rows) sheet.addRow(columns.map(([, value]) => cleanCell(value(...args))));
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
 }
 

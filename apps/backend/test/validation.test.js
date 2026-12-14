@@ -1,10 +1,10 @@
 // Aditya: Week 4 table-driven tests for the validation engine (plan 8.3: GSTIN, place of supply, tax,
-// arithmetic, duplicates incl. the FY boundary) plus vendor matching and invoice-number normalisation.
+// arithmetic, duplicates incl. the FY boundary) plus invoice-number normalisation.
+// Aditya: vendor-master cases removed with the sandbox conversion (no vendor list, VENDOR.MATCH rule removed).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { financialYear, normaliseInvoiceNumber } from '../src/modules/invoices/fields.js';
+import { financialYear, fromExtraction, ITEM_FIELDS, normaliseInvoiceNumber } from '../src/modules/invoices/fields.js';
 import { stateCodeOf, validateInvoice } from '../src/modules/validations/engine.js';
-import { matchVendor, nameSimilarity } from '../src/modules/vendors/match.js';
 
 const SUPPLIER = '27AAPFU0939F1ZV'; // Maharashtra
 const BUYER = '24AAACK1234M1ZR'; // Gujarat
@@ -63,8 +63,6 @@ const cases = [
   ['same IRN elsewhere', (c) => ((c.inv.irn = 'abc'), (c.duplicates.irn = [{ id: 'x', invoice_number: 'SGS/412' }])), 'DUP.IRN', 'failed', 'irn'],
   ['same number in FY', (c) => (c.duplicates.number = [{ id: 'x', invoice_number: 'SGS-412' }]), 'DUP.NUMBER', 'failed', 'invoice_number'],
   ['same total within a week', (c) => (c.duplicates.possible = [{ id: 'x', invoice_number: 'SGS/0413' }]), 'DUP.POSSIBLE', 'warning', 'grand_total'],
-  ['unknown vendor', (c) => (c.vendor = null), 'VENDOR.MATCH', 'warning', 'vendor'],
-  ['vendor GSTIN differs', (c) => (c.vendor.gstin = '27AAACR5055K1Z7'), 'VENDOR.MATCH', 'failed', 'supplier_gstin'],
 ];
 
 for (const [name, change, ruleId, severity, field] of cases) {
@@ -105,16 +103,7 @@ test('place of supply, FY key and invoice-number normalisation', () => {
   assert.equal(normaliseInvoiceNumber('000'), '0');
 });
 
-test('vendor matching: exact GSTIN links, similar names only suggest', () => {
-  const vendors = [
-    { id: '1', name: 'Shree Ganesh Steels Pvt Ltd', gstin: SUPPLIER, status: 'active' },
-    { id: '2', name: 'Ganesh Steel Traders', gstin: null, status: 'active' },
-    { id: '3', name: 'M/s Shree Ganesh Steels', gstin: null, status: 'active' },
-    { id: '4', name: 'Shree Ganesh Steels', gstin: null, status: 'inactive' },
-  ];
-  assert.equal(matchVendor(vendors, { gstin: SUPPLIER, name: 'x' }).vendor.id, '1');
-  const { vendor, suggestions } = matchVendor(vendors, { gstin: null, name: 'SHREE GANESH STEELS PRIVATE LIMITED' });
-  assert.equal(vendor, null);
-  assert.deepEqual(suggestions.map((s) => s.id), ['1', '3']); // inactive and weak matches left out
-  assert.ok(nameSimilarity('ABC Industries', 'XYZ Traders') === 0);
+// Aditya: float noise in an AI-read GST rate is rounded away, so 12.000000000000002 counts as the 12% slab.
+test('AI-read percentages are rounded', () => {
+  assert.equal(fromExtraction(ITEM_FIELDS, { gst_rate: { value: 12.000000000000002 } }).gst_rate, 12);
 });

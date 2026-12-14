@@ -1,0 +1,106 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 4426 >>
+stream
+1 0.93 0.85 rg 20.0 810.0 555.0 18.0 re f
+0.75 0.1 0.1 rg BT /F2 8 Tf 136.9 815.0 Td (SAMPLE – NOT A REAL INVOICE – fictional companies for the Invoice AI sandbox) Tj ET
+0.14 0.19 0.48 rg BT /F2 16 Tf 453.8 790.0 Td (TAX INVOICE) Tj ET
+0 0 0 rg BT /F2 12 Tf 30.0 786.0 Td (Pebblestone Logistics) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 773.0 Td (3-6-112, Himayatnagar) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 760.0 Td (Hyderabad 500029) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 30.0 747.0 Td (GSTIN: 36AAPFP5531C1Z7) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 734.0 Td (State: Telangana \(Code 36\)) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 385.0 768.0 Td (Invoice No.) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 457.0 768.0 Td (: PL/FRT/0921) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 385.0 755.0 Td (Invoice Date) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 457.0 755.0 Td (: 28-Nov-2026) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 385.0 742.0 Td (Due Date) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 457.0 742.0 Td (: 13-Dec-2026) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 385.0 729.0 Td (Place of Supply) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 457.0 729.0 Td (: Maharashtra \(27\)) Tj ET
+0.2 0.2 0.2 RG 0.8 w 30.0 706.0 m 565.0 706.0 l S
+0.14 0.19 0.48 rg BT /F2 8.5 Tf 30.0 694.0 Td (Bill To / Ship To) Tj ET
+0 0 0 rg BT /F2 10 Tf 30.0 680.0 Td (Harbourline Hospitality LLP) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 667.0 Td (Unit 5, Seabreeze Arcade, Andheri East) Tj ET
+0.35 0.35 0.4 rg BT /F1 8.5 Tf 30.0 655.0 Td (Mumbai 400069) Tj ET
+0 0 0 rg BT /F1 8.5 Tf 30.0 643.0 Td (GSTIN: 27AAHFH2208Q1Z3   State: Maharashtra \(Code 27\)) Tj ET
+1 1 1 rg 30.0 614.0 535.0 16.0 re f
+0 0 0 rg BT /F2 8 Tf 33.0 619.0 Td (#) Tj ET
+0 0 0 rg BT /F2 8 Tf 49.0 619.0 Td (Description) Tj ET
+0 0 0 rg BT /F2 8 Tf 173.0 619.0 Td (HSN/SAC) Tj ET
+0 0 0 rg BT /F2 8 Tf 217.8 619.0 Td (Qty) Tj ET
+0 0 0 rg BT /F2 8 Tf 239.0 619.0 Td (Unit) Tj ET
+0 0 0 rg BT /F2 8 Tf 295.3 619.0 Td (Rate) Tj ET
+0 0 0 rg BT /F2 8 Tf 340.2 619.0 Td (Taxable) Tj ET
+0 0 0 rg BT /F2 8 Tf 376.7 619.0 Td (GST%) Tj ET
+0 0 0 rg BT /F2 8 Tf 436.7 619.0 Td (IGST) Tj ET
+0 0 0 rg BT /F2 8 Tf 533.4 619.0 Td (Amount) Tj ET
+0.2 0.2 0.2 RG 0.8 w 30.0 614.0 m 565.0 614.0 l S
+0 0 0 rg BT /F1 8 Tf 33.0 602.0 Td (1) Tj ET
+0 0 0 rg BT /F1 7.6 Tf 49.0 602.0 Td (Road freight Hyd-Mumbai \(FTL\)) Tj ET
+0 0 0 rg BT /F1 8 Tf 173.0 602.0 Td (996511) Tj ET
+0 0 0 rg BT /F1 8 Tf 227.6 602.0 Td (2) Tj ET
+0 0 0 rg BT /F1 8 Tf 239.0 602.0 Td (TRIP) Tj ET
+0 0 0 rg BT /F1 8 Tf 278.4 602.0 Td (38,500.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 334.4 602.0 Td (77,000.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 383.8 602.0 Td (12%) Tj ET
+0 0 0 rg BT /F1 8 Tf 426.9 602.0 Td (9,240.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 525.4 602.0 Td (86,240.00) Tj ET
+0.8 0.8 0.8 RG 0.3 w 30.0 596.0 m 565.0 596.0 l S
+0 0 0 rg BT /F1 8 Tf 33.0 585.0 Td (2) Tj ET
+0 0 0 rg BT /F1 7.6 Tf 49.0 585.0 Td (Loading and unloading charges) Tj ET
+0 0 0 rg BT /F1 8 Tf 173.0 585.0 Td (996719) Tj ET
+0 0 0 rg BT /F1 8 Tf 227.6 585.0 Td (2) Tj ET
+0 0 0 rg BT /F1 8 Tf 239.0 585.0 Td (TRIP) Tj ET
+0 0 0 rg BT /F1 8 Tf 282.9 585.0 Td (2,500.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 338.9 585.0 Td (5,000.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 383.8 585.0 Td (18%) Tj ET
+0 0 0 rg BT /F1 8 Tf 433.5 585.0 Td (900.00) Tj ET
+0 0 0 rg BT /F1 8 Tf 529.9 585.0 Td (5,900.00) Tj ET
+0.8 0.8 0.8 RG 0.3 w 30.0 579.0 m 565.0 579.0 l S
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 557.0 Td (Taxable Amount) Tj ET
+0 0 0 rg BT /F1 9 Tf 525.0 557.0 Td (82,000.00) Tj ET
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 543.0 Td (IGST) Tj ET
+0 0 0 rg BT /F1 9 Tf 525.0 543.0 Td (10,140.00) Tj ET
+0.35 0.35 0.4 rg BT /F1 9 Tf 440.0 529.0 Td (Round Off) Tj ET
+0 0 0 rg BT /F1 9 Tf 547.5 529.0 Td (0.00) Tj ET
+0.14 0.19 0.48 RG 0.8 w 400.0 522.0 m 565.0 522.0 l S
+0.14 0.19 0.48 rg BT /F2 10.5 Tf 410.0 509.0 Td (Grand Total \(Rs.\)) Tj ET
+0.14 0.19 0.48 rg BT /F2 10.5 Tf 518.3 509.0 Td (92,140.00) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 30.0 557.0 Td (Amount in words:) Tj ET
+0 0 0 rg BT /F1 8.5 Tf 30.0 544.0 Td (Rupees Ninety-Two Thousand One Hundred Forty Only) Tj ET
+0.35 0.35 0.4 rg BT /F1 7.5 Tf 30.0 519.0 Td (Terms: Payment within the due date. Goods once sold will not be taken back.) Tj ET
+0 0 0 rg BT /F2 8.5 Tf 455.8 445.0 Td (For Pebblestone Logistics) Tj ET
+0.35 0.35 0.4 rg BT /F1 8 Tf 480.9 415.0 Td (Authorised Signatory) Tj ET
+0.35 0.35 0.4 rg BT /F1 7 Tf 120.4 27.0 Td (Synthetic sample made for the Invoice AI sandbox. Names, GSTINs, addresses and amounts are fictional.) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+4928
+%%EOF

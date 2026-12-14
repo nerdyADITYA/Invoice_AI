@@ -1,9 +1,10 @@
 // Aditya: Week 4 review form (plan module 6, right-hand side): every field editable with its confidence
-// and validation messages, line items, vendor matching / create-from-invoice, recalculate, save (Ctrl+S),
-// re-validate. Focusing a field highlights where the AI read it on the document.
+// and validation messages, line items, recalculate, save (Ctrl+S; saving re-runs the checks). Focusing a field
+// highlights where the AI read it on the document. Sandbox conversion: no vendor master, and saving goes to
+// the tab's sandbox store (onSave) instead of the server's database.
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../services/api.js';
 import { formatInr } from '../utils/format.js';
+import InfoPill from './InfoPill.jsx';
 
 const GROUPS = [
   ['Supplier', ['supplier_name', 'supplier_gstin', 'supplier_address', 'supplier_state']],
@@ -21,15 +22,14 @@ const LEVELS = { verified: ['Verified', 'bg-emerald-100 text-emerald-800'], high
 const toText = (v) => (v === null || v === undefined ? '' : String(v));
 const draftFrom = (invoice) => ({
   values: Object.fromEntries(Object.entries(invoice.values).map(([k, v]) => [k, typeof v === 'boolean' ? v : toText(v)])),
-  lineItems: invoice.lineItems.map((it) => Object.fromEntries(Object.entries(it).map(([k, v]) => [k, k === 'id' ? v : toText(v)]))),
-  vendor: invoice.vendor,
+  lineItems: invoice.lineItems.map((it) => Object.fromEntries(Object.entries(it).map(([k, v]) => [k, toText(v)]))),
 });
 // Element ids per field, so validation messages can move focus to the field they are about.
 const lineMatch = (field) => field?.match(/^line (\d+)(?: · (\w+))?$/);
 const idFor = (field) => {
   const m = lineMatch(field);
   if (m) return `l-${Number(m[1]) - 1}-${m[2] ?? 'description'}`;
-  return field === 'vendor' ? 'vendor-search' : field ? `f-${field}` : null;
+  return field ? `f-${field}` : null;
 };
 
 function parseNumber(text, where) {
@@ -60,8 +60,18 @@ function ConfidenceSummary({ extraction, failed }) {
           {percent}
         </text>
       </svg>
-      <div>
-        <p className="font-display text-base font-bold text-indigo-900">{`${percent}% of fields read with high confidence`}</p>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-display text-base font-bold text-indigo-900">{`${percent}% of fields read with high confidence`}</p>
+          <InfoPill variant="popover" align="right" label="About confidence">
+            <p>Confidence comes from deterministic checks—not AI guesses:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <li><b>Verified:</b> decoded from an e-invoice QR.</li>
+              <li><b>High:</b> matched on the page and confirmed by GSTIN/math checks.</li>
+              <li><b>Medium / Low:</b> outlined in marigold so you can double-check quickly.</li>
+            </ul>
+          </InfoPill>
+        </div>
         <p className="text-slate-600">{toCheck.length ? `${toCheck.join(', ')} need a look` : 'Nothing needs a second look'}</p>
       </div>
     </div>
@@ -77,17 +87,15 @@ function Badge({ level }) {
   return <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${style}`}>{text}</span>;
 }
 
-export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, onDirtyChange }) {
+export default function ReviewPanel({ invoice, editable, onSave, onHighlight, onDirtyChange }) {
   const [draft, setDraft] = useState(() => draftFrom(invoice));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [vendorQuery, setVendorQuery] = useState('');
-  const [vendorResults, setVendorResults] = useState(null);
   const [showPassed, setShowPassed] = useState(false);
   const extraction = invoice.extraction;
 
-  // A new server version (save, re-validate, re-extract) replaces the draft.
+  // A new version (save, checks finishing) replaces the draft.
   useEffect(() => {
     setDraft(draftFrom(invoice));
     setDirty(false);
@@ -113,26 +121,25 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
     const fields = {};
     for (const [k, v] of Object.entries(draft.values)) fields[k] = typeof v === 'boolean' ? v : NUMBERS.has(k) ? parseNumber(v, label(k)) : v.trim() === '' ? null : v.trim();
     const lineItems = draft.lineItems.map((it, i) => {
-      const out = it.id ? { id: it.id } : {};
+      const out = {};
       for (const k of LINE_FIELDS) out[k] = NUMBERS.has(k) ? parseNumber(it[k] ?? '', `Line ${i + 1} ${label(k)}`) : (it[k] ?? '').trim() || null;
       return out;
     });
-    return { rowVersion: invoice.rowVersion, fields, lineItems, vendorId: draft.vendor?.id ?? null };
+    return { fields, lineItems };
   }
 
-  async function run(action) {
+  async function save() {
     setBusy(true);
     setError(null);
     try {
-      onSaved(await action());
+      const { fields, lineItems } = payload();
+      await onSave(fields, lineItems);
     } catch (err) {
       setError(err.data?.details?.map((d) => `${d.path}: ${d.message}`).join('; ') || err.message);
     } finally {
       setBusy(false);
     }
   }
-  const save = () => run(() => api(`/invoices/${invoice.id}`, { method: 'PATCH', body: payload() }));
-  const revalidate = () => run(() => api(`/invoices/${invoice.id}/validate`, { method: 'POST' }));
 
   // Fill header totals from the line items (taxable value and taxes), then the grand total.
   function recalculate() {
@@ -148,34 +155,10 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
     });
   }
 
-  async function searchVendors(e) {
-    e.preventDefault();
-    try {
-      setVendorResults((await api(`/vendors?status=active&q=${encodeURIComponent(vendorQuery)}`)).vendors.slice(0, 8));
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-  const pickVendor = (vendor) => {
-    change((d) => ((d.vendor = vendor && { id: vendor.id, name: vendor.name }), d));
-    setVendorResults(null);
-  };
-  async function createVendor() {
-    setError(null);
-    const v = draft.values;
-    try {
-      const body = { name: v.supplier_name.trim(), gstin: v.supplier_gstin.trim() || null, address: v.supplier_address.trim() || null, paymentTerms: v.payment_terms.trim() || null };
-      const { id } = await api('/vendors', { method: 'POST', body });
-      pickVendor({ id, name: body.name });
-    } catch (err) {
-      setError(`Could not create the vendor: ${err.data?.details?.map((d) => `${d.path} ${d.message}`).join('; ') || err.message}`);
-    }
-  }
-
   function onKeyDown(e) {
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
-      if (editable && dirty && !busy) save();
+      if (editable && !busy) save();
     }
   }
 
@@ -223,17 +206,17 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
   return (
     <div className="space-y-4 text-sm" onKeyDown={onKeyDown}>
       {editable && (
-        <div className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-slate-200 bg-white py-2">
-          {/* Aditya: Save is enabled only once a value has changed; the tooltip says so instead of leaving it unexplained. */}
-          <button className="btn" onClick={save} disabled={!dirty || busy} title={dirty ? 'Save changes (Ctrl+S)' : 'No changes to save yet: edit a value first'}>
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white py-2">
+          <button className="btn" onClick={save} disabled={busy} title="Save changes (Ctrl+S)">
             {busy ? 'Saving…' : 'Save'}
           </button>
           <button className="btn-secondary" onClick={recalculate} disabled={busy}>
             Recalculate totals
           </button>
-          <button className="btn-secondary" onClick={revalidate} disabled={busy || dirty} title={dirty ? 'Save first' : undefined}>
-            Re-validate
-          </button>
+          <InfoPill variant="popover" label="How editing works">
+            <p>Edit any field or line item, then click <b>Save</b> (or press <b>Ctrl+S</b>) to re-run GST, arithmetic, and duplicate checks.</p>
+            <p className="mt-1"><b>Recalculate totals</b> sums line-item taxable values and taxes into the header totals automatically.</p>
+          </InfoPill>
           {dirty && <span className="self-center text-xs text-amber-700">Unsaved changes</span>}
         </div>
       )}
@@ -246,9 +229,12 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
       {extraction && <ConfidenceSummary extraction={extraction} failed={invoice.validation?.failed ?? 0} />}
 
       <section aria-label="Validation" className="rounded border border-slate-200 p-2">
-        <h2 className="font-medium">
-          Validation: {invoice.validation ? `${invoice.validation.failed} failed, ${invoice.validation.warnings} warning(s)` : 'not run yet'}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-medium">
+            Validation: {invoice.validation ? `${invoice.validation.failed} failed, ${invoice.validation.warnings} warning(s)` : 'not run yet'}
+          </h2>
+          {issues.length > 0 && <InfoPill tone="marigold">Click an issue to jump to its field</InfoPill>}
+        </div>
         <ul className="mt-1 space-y-1">
           {issues.map((r, i) => (
             <li key={i}>
@@ -264,49 +250,6 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
           </button>
         )}
         {showPassed && <p className="text-xs text-slate-500">{passed.map((r) => r.ruleId).join(', ')}</p>}
-      </section>
-
-      <section aria-label="Vendor" className="space-y-1">
-        <h2 className="font-medium">Vendor</h2>
-        <p>
-          {draft.vendor ? <span className="font-medium">{draft.vendor.name}</span> : <span className="text-amber-700">Unknown vendor</span>}
-          {editable && draft.vendor && (
-            <button className="ml-2 text-xs text-indigo-700 hover:underline" onClick={() => pickVendor(null)}>
-              Unlink
-            </button>
-          )}
-        </p>
-        {messages(issuesFor('vendor'))}
-        {editable && !draft.vendor && (
-          <>
-            {invoice.vendorSuggestions.map((v) => (
-              <button key={v.id} className="btn-secondary mr-2 text-xs" onClick={() => pickVendor(v)}>
-                Use “{v.name}”{v.gstin ? ` (${v.gstin})` : ''}
-              </button>
-            ))}
-            <form onSubmit={searchVendors} className="flex gap-2">
-              <input id="vendor-search" className="input" placeholder="Search vendors by name, code or GSTIN" aria-label="Search vendors" value={vendorQuery} onChange={(e) => setVendorQuery(e.target.value)} />
-              <button className="btn-secondary">Search</button>
-            </form>
-            {vendorResults && (
-              <ul className="rounded border border-slate-200">
-                {vendorResults.length === 0 && <li className="p-1 text-xs text-slate-500">No vendors found</li>}
-                {vendorResults.map((v) => (
-                  <li key={v.id}>
-                    <button className="w-full p-1 text-left text-xs hover:bg-slate-50" onClick={() => pickVendor(v)}>
-                      {v.name} {v.gstin && <span className="text-slate-500">· {v.gstin}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {draft.values.supplier_name && (
-              <button className="text-xs text-indigo-700 hover:underline" onClick={createVendor}>
-                + Create vendor “{draft.values.supplier_name}” from this invoice
-              </button>
-            )}
-          </>
-        )}
       </section>
 
       {GROUPS.map(([title, keys]) => (
@@ -335,8 +278,9 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
       ))}
 
       <section aria-label="Line items">
-        <div className="mb-1 flex items-center">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="font-medium">Line items ({draft.lineItems.length})</h2>
+          <InfoPill tone="indigo">Edit quantities/rates, then click Recalculate totals</InfoPill>
           {editable && (
             <button className="btn-secondary ml-auto text-xs" onClick={() => change((d) => (d.lineItems.push({}), d))}>
               + Add line
@@ -349,7 +293,7 @@ export default function ReviewPanel({ invoice, editable, onSaved, onHighlight, o
           {draft.lineItems.map((it, i) => {
             const lineMessages = issuesFor(`line ${i + 1}`);
             return (
-              <li key={it.id ?? `new-${i}`} className="rounded-xl bg-white p-3 ring-1 ring-slate-200">
+              <li key={i} className="rounded-xl bg-white p-3 ring-1 ring-slate-200">
                 <div className="mb-2 flex items-center gap-2">
                   <span className="font-display font-bold text-indigo-900">Line {i + 1}</span>
                   {editable && (

@@ -88,6 +88,8 @@ export function fromExtraction(fields, extracted) {
     Object.entries(fields).map(([k, f]) => {
       let raw = extracted?.[k]?.value ?? null;
       if (typeof raw === 'string' && f.type === 'text' && f.schema.maxLength) raw = raw.trim().slice(0, f.schema.maxLength);
+      // Aditya: the model sometimes writes float noise (12.000000000000002) that would fail the GST-slab check.
+      if (typeof raw === 'number' && f.type === 'percent') raw = Math.round(raw * 1000) / 1000;
       const parsed = nullable(f.schema).safeParse(raw);
       return [k, parsed.success ? parsed.data : null];
     }),

@@ -5,20 +5,11 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --env-file-if-exists=../../.env --watch src/server.js",
-    "migrate": "node --env-file-if-exists=../../.env src/scripts/migrate.js",
-    "create-super-admin": "node --env-file-if-exists=../../.env src/scripts/create-super-admin.js",
-    "license:keygen": "node src/scripts/license-keygen.js",
-    "license:issue": "node src/scripts/license-issue.js",
-    "test": "node --env-file-if-exists=../../.env --test --test-concurrency=1 \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
-    "bullmq": "^6.7.13",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
-    "ioredis": "^6.1.1",
-    "jsonwebtoken": "^9.0.3",
-    "knex": "^3.3.0",
-    "mysql2": "^3.26.1",
     "zod": "^4.6.7"
   }
 }

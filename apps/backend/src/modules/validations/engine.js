@@ -201,7 +201,15 @@ export const RULES = [
     run: ({ inv }) => {
       if (inv.taxable_amount === null || inv.grand_total === null) return null;
       const expected = sum([inv.taxable_amount, inv.cgst, inv.sgst, inv.igst, inv.cess, inv.other_charges, inv.tcs, inv.round_off]);
-      return near(expected, inv.grand_total) ? [] : [{ field: 'grand_total', message: 'Taxable amount + taxes + charges + round-off does not equal the grand total', expected: money(expected), actual: money(inv.grand_total) }];
+      if (near(expected, inv.grand_total)) return [];
+      // When tax columns are empty/zero but grand_total - taxable_amount matches a standard GST slab,
+      // the invoice was generated with the wrong tax template (e.g. IGST columns on an intra-state supply).
+      const taxSum = sum([inv.cgst, inv.sgst, inv.igst]);
+      const diff = inv.grand_total - inv.taxable_amount;
+      if (taxSum === 0 && inv.taxable_amount > 0 && diff > 0 && GST_SLABS.some((slab) => slab > 0 && near((inv.taxable_amount * slab) / 100, diff))) {
+        return [{ field: 'grand_total', message: 'Invoices do not match: tax columns are missing or use the wrong tax type for this supply', expected: money(expected), actual: money(inv.grand_total) }];
+      }
+      return [{ field: 'grand_total', message: 'Taxable amount + taxes + charges + round-off does not equal the grand total', expected: money(expected), actual: money(inv.grand_total) }];
     },
   },
   {
@@ -239,17 +247,7 @@ export const RULES = [
         ? duplicates.possible.map((d) => ({ field: 'grand_total', message: `Possible duplicate: invoice ${d.invoice_number ?? '(no number)'} from this supplier has the same total within ${POSSIBLE_DUPLICATE_DAYS} days`, duplicateOf: d.id }))
         : null,
   },
-  {
-    id: 'VENDOR.MATCH',
-    severity: 'failed',
-    run: ({ inv, vendor }) => {
-      if (!vendor) return [{ field: 'vendor', severity: 'warning', message: 'Unknown vendor: pick one from the vendor list or create it' }];
-      const issues = [];
-      if (vendor.gstin && inv.supplier_gstin && vendor.gstin !== inv.supplier_gstin) issues.push({ field: 'supplier_gstin', message: `GSTIN differs from vendor "${vendor.name}"`, expected: vendor.gstin, actual: inv.supplier_gstin });
-      if (vendor.status === 'inactive') issues.push({ field: 'vendor', severity: 'warning', message: `Vendor "${vendor.name}" is inactive` });
-      return issues;
-    },
-  },
+  // Aditya: VENDOR.MATCH removed with the sandbox conversion: there is no vendor master to match against.
 ];
 
 export { POSSIBLE_DUPLICATE_DAYS };
